@@ -36,8 +36,11 @@ The launcher is built to stay inside the [EULA](https://www.minecraft.net/en-us/
   `LAUNCHER_PUBLISHER` and `LAUNCHER_CONTACT` in `.env` before you distribute a build. Until then the app says they are
   not configured.
 - **Mods** are third-party, downloaded from Modrinth under each author's licence, and shown as such.
-- **Privacy.** Settings > Where your data goes lists every server the app contacts. There is no analytics and no
-  Ember server. `TermsTest` fails if the source starts talking to a host that is not on that list.
+- **Privacy.** Settings > Where your data goes lists the servers the app contacts. There is no analytics and no
+  Ember server, and nothing touches the network before the agreement is accepted. `TermsTest` fails if a host written
+  in the source is missing from that list. Hosts that only arrive inside server responses (for example library URLs in
+  loader metadata) cannot be checked that way and are listed from the public conventions, so re-check the list when
+  you change loaders or mirrors.
 
 This is a good-faith implementation of the published terms, not legal advice. If you publish the launcher, read both
 documents yourself, especially the monetisation rules.

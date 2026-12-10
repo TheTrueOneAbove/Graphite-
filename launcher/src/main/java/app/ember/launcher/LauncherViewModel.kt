@@ -102,7 +102,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
   private var modJob: Job? = null
   private var launchJob: Job? = null
 
-  init { refreshManifest(); refreshRenderers() }
+  // Nothing touches the network until the user has accepted the terms; acceptTerms() starts the first fetch.
+  init { if (termsOk()) refreshManifest(); refreshRenderers() }
 
   fun dirsGameDir(i: Instance): File = c.dirs.gameDir(i.id)
   fun controlStore() = c.controls
@@ -129,6 +130,20 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
   /** The EULA gate. Checked here as well as in the UI because a pinned shortcut calls [launch] without any screen. */
   private fun termsOk() = Terms.accepted(settings.termsAccepted.flow.value)
+
+  fun acceptTerms() {
+    settings.termsAccepted.set(Terms.VERSION)
+    launchState.value = LaunchState.Idle // drop a "accept the terms first" failure left by a shortcut tapped before agreeing
+    refreshManifest()
+  }
+
+  /** Withdrawing means the gate comes back, so stop anything that is still running under the old agreement. */
+  fun withdrawTerms() {
+    listOf(signInJob, downloadJob, modJob, launchJob).forEach { it?.cancel() }
+    signIn.value = SignInState.Idle; launchState.value = LaunchState.Idle
+    download.value = DownloadState.Idle; modInstall.value = ModInstallState.Idle
+    settings.termsAccepted.set(0)
+  }
 
   fun startSignIn() {
     if (!termsOk()) return run { signIn.value = SignInState.Failed(NEED_TERMS) }

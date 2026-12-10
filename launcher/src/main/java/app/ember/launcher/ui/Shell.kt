@@ -81,7 +81,7 @@ fun EmberApp(vm: LauncherViewModel) {
     val fade = motion<Float>() // inside the theme so reduced-motion is honoured
     // Nothing else is reachable until the EULA / usage terms have been accepted (the ViewModel enforces it too).
     Crossfade(Terms.accepted(terms), animationSpec = fade, label = "terms") { ok ->
-      if (ok) Shell(vm) else LegalGate(onAccept = { s.termsAccepted.set(Terms.VERSION) }, onDecline = finish)
+      if (ok) Shell(vm) else LegalGate(onAccept = vm::acceptTerms, onDecline = finish)
     }
   }
 }

@@ -134,7 +134,7 @@ fun SettingsScreen(vm: LauncherViewModel, modifier: Modifier = Modifier) {
       PublisherInfo()
       LegalLinks()
       Text(Terms.MODS_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      OutlinedButton({ s.termsAccepted.set(0) }, Modifier.fillMaxWidth()) { Text("Withdraw agreement") }
+      OutlinedButton(vm::withdrawTerms, Modifier.fillMaxWidth()) { Text("Withdraw agreement") }
     }
 
     Group("Where your data goes") {
@@ -142,6 +142,7 @@ fun SettingsScreen(vm: LauncherViewModel, modifier: Modifier = Modifier) {
         "Your Microsoft tokens are encrypted on this device and sent only to Microsoft, Xbox and Minecraft services. There is no analytics and no Ember server.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
+      Text(Terms.HOSTS_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       Terms.HOSTS.forEach { h ->
         Column {
           Text(h.name, style = Mono)

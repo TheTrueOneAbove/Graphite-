@@ -38,9 +38,14 @@ object Terms {
     Host("resources.download.minecraft.net", "Minecraft assets (sounds, languages)"),
     Host("meta.fabricmc.net", "Fabric loader versions"),
     Host("meta.quiltmc.org", "Quilt loader versions"),
+    Host("maven.fabricmc.net", "Fabric loader libraries (only when you install Fabric or Quilt)"),
+    Host("maven.quiltmc.org", "Quilt loader libraries (only when you install Quilt)"),
     Host("api.modrinth.com", "Mod search and compatibility (only when you open Mods)"),
     Host("cdn.modrinth.com", "Mod downloads (only when you install a mod)"),
   )
+
+  const val HOSTS_NOTE = "These are the usual servers. Exact download addresses come from Mojang's and the mod loaders' own metadata, " +
+    "so this is a guide rather than a hard allow-list."
 
   /** Libraries bundled in the app, with their licence, for the notices screen. */
   val NOTICES = listOf(
