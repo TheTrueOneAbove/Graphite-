@@ -3,6 +3,7 @@
 package app.ember.launcher.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -51,6 +52,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ember.launcher.LauncherViewModel
+import app.ember.launcher.core.Terms
 import androidx.compose.ui.unit.IntOffset
 import app.ember.launcher.ui.theme.EmberTheme
 import app.ember.launcher.ui.theme.LocalReduceMotion
@@ -72,7 +74,16 @@ fun EmberApp(vm: LauncherViewModel) {
   val seed by s.seedColor.flow.collectAsStateWithLifecycle()
   val amoled by s.amoled.flow.collectAsStateWithLifecycle()
 
-  EmberTheme(themeMode, dynamic, seed, amoled) { Shell(vm) }
+  val terms by s.termsAccepted.flow.collectAsStateWithLifecycle()
+  val finish = rememberFinish()
+
+  EmberTheme(themeMode, dynamic, seed, amoled) {
+    val fade = motion<Float>() // inside the theme so reduced-motion is honoured
+    // Nothing else is reachable until the EULA / usage terms have been accepted (the ViewModel enforces it too).
+    Crossfade(Terms.accepted(terms), animationSpec = fade, label = "terms") { ok ->
+      if (ok) Shell(vm) else LegalGate(onAccept = { s.termsAccepted.set(Terms.VERSION) }, onDecline = finish)
+    }
+  }
 }
 
 @Composable

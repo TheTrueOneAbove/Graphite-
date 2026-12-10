@@ -118,6 +118,7 @@ private fun VersionList(m: VersionManifest, kind: Kind, query: String, downloade
 
 @Composable
 private fun CreateInstanceDialog(vm: LauncherViewModel, ref: VersionRef, busy: Boolean, onDismiss: () -> Unit) {
+  val account by vm.activeAccount.collectAsStateWithLifecycle()
   var name by remember { mutableStateOf(ref.id) }
   var loader by remember { mutableStateOf(LoaderType.NONE) }
   var loaderVersion by remember(loader) { mutableStateOf<String?>(null) }
@@ -143,14 +144,18 @@ private fun CreateInstanceDialog(vm: LauncherViewModel, ref: VersionRef, busy: B
           else -> Text("${loader.label} ${loaderVersion}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(
-          if (busy) "Another download is running. Wait for it to finish or cancel it first." else "Downloads the game, libraries and assets now (about 1 GB) so Play starts right away.",
+          when {
+            account == null -> "Sign in with a Microsoft account that owns Minecraft: Java Edition first (Play tab). The game is downloaded from Mojang for that account only."
+            busy -> "Another download is running. Wait for it to finish or cancel it first."
+            else -> "Downloads the game, libraries and assets from Mojang now (about 1 GB) so Play starts right away."
+          },
           style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
     },
     confirmButton = {
       Button(
-        enabled = !busy && (loader == LoaderType.NONE || loaderVersion != null),
+        enabled = account != null && !busy && (loader == LoaderType.NONE || loaderVersion != null),
         onClick = { vm.downloadAndCreate(ref, name.trim(), loader, loaderVersion); onDismiss() },
       ) { Text("Download") }
     },

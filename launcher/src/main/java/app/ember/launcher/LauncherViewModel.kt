@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.ember.launcher.core.Terms
 import app.ember.launcher.core.auth.Account
 import app.ember.launcher.core.auth.AuthException
 import app.ember.launcher.core.auth.DeviceCode
@@ -126,7 +127,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
   // ---- accounts
 
+  /** The EULA gate. Checked here as well as in the UI because a pinned shortcut calls [launch] without any screen. */
+  private fun termsOk() = Terms.accepted(settings.termsAccepted.flow.value)
+
   fun startSignIn() {
+    if (!termsOk()) return run { signIn.value = SignInState.Failed(NEED_TERMS) }
     signInJob?.cancel()
     signInJob = viewModelScope.launch {
       try {
@@ -204,6 +209,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
   /** Creates the instance, then downloads the client, libraries and assets right away so Play starts instantly later. */
   fun downloadAndCreate(ref: VersionRef, name: String, loader: LoaderType, loaderVersion: String?) {
     if (downloadJob?.isActive == true) return
+    if (!termsOk()) return run { download.value = DownloadState.Failed(NEED_TERMS) }
+    // Game files are only fetched for someone whose account has been verified to own the game (accounts are saved only after that check).
+    if (activeAccount.value == null) return run { download.value = DownloadState.Failed(NEED_ACCOUNT) }
     downloadJob = viewModelScope.launch {
       try {
         download.value = DownloadState.Working("Preparing ${ref.id}", null)
@@ -236,6 +244,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
   fun installMod(i: Instance, project: String, onDone: () -> Unit) {
     if (modJob?.isActive == true) return
+    if (!termsOk()) return run { modInstall.value = ModInstallState.Failed(NEED_TERMS) }
     modJob = viewModelScope.launch {
       try {
         modInstall.value = ModInstallState.Working("Finding a compatible build", null)
@@ -263,6 +272,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
   fun launch() {
     if (launchJob?.isActive == true) return
+    if (!termsOk()) return run { launchState.value = LaunchState.Failed(NEED_TERMS) }
     val inst = selectedInstance.value ?: return run { launchState.value = LaunchState.Failed("Create an instance first (Download tab).") }
     val acct = activeAccount.value ?: return run { launchState.value = LaunchState.Failed("Sign in with a Microsoft account that owns Minecraft: Java Edition.") }
     launchJob = viewModelScope.launch {
@@ -310,5 +320,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
   private companion object {
     const val DONE_MARKER = ".ember-complete"
     const val MIN_FREE_BYTES = 1_500_000_000L
+    const val NEED_TERMS = "Accept the Minecraft EULA and the launcher terms first (Settings > Legal)."
+    const val NEED_ACCOUNT = "Sign in with a Microsoft account that owns Minecraft: Java Edition before downloading the game."
   }
 }

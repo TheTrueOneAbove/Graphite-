@@ -29,4 +29,6 @@ class Settings(ctx: Context) {
   val selectedInstance = str("selected_instance", "")
   val clientId = str("ms_client_id", "")
   val downloadThreads = int("download_threads", 8)
+  /** Version of the legal terms the user accepted (0 = never). See [app.ember.launcher.core.Terms.VERSION]. */
+  val termsAccepted = int("terms_version", 0)
 }

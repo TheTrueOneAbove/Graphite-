@@ -28,6 +28,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -45,9 +46,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ember.launcher.BuildConfig
 import app.ember.launcher.LauncherViewModel
+import app.ember.launcher.core.Terms
 import app.ember.launcher.core.runtime.Availability
 import app.ember.launcher.core.runtime.EngineLocator
 import app.ember.launcher.core.runtime.JavaRuntimes
+import app.ember.launcher.ui.theme.Mono
 import app.ember.launcher.ui.theme.Seeds
 
 @Composable
@@ -121,10 +124,37 @@ fun SettingsScreen(vm: LauncherViewModel, modifier: Modifier = Modifier) {
       Slider(threads.toFloat(), { s.downloadThreads.set(it.toInt()) }, valueRange = 1f..16f, steps = 14)
     }
 
+    Group("Legal") {
+      DisclaimerNote()
+      Text(
+        "Ember contains no Minecraft files. The game is downloaded from Mojang's servers to your device, for the account that owns it. " +
+          "Minecraft is a trademark of Mojang Synergies AB; Ember uses the name only to say what it works with.",
+        style = MaterialTheme.typography.bodySmall,
+      )
+      PublisherInfo()
+      LegalLinks()
+      Text(Terms.MODS_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      OutlinedButton({ s.termsAccepted.set(0) }, Modifier.fillMaxWidth()) { Text("Withdraw agreement") }
+    }
+
+    Group("Where your data goes") {
+      Text(
+        "Your Microsoft tokens are encrypted on this device and sent only to Microsoft, Xbox and Minecraft services. There is no analytics and no Ember server.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Terms.HOSTS.forEach { h ->
+        Column {
+          Text(h.name, style = Mono)
+          Text(h.why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+      }
+    }
+
     Group("About") {
       Text("Ember Launcher ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall)
       Text("Native game engine: " + if (EngineLocator.find() == null) "not bundled in this build — the game can be prepared but not started." else "available", style = MaterialTheme.typography.bodySmall)
-      Text("Unofficial. Not affiliated with, endorsed by, or connected to Mojang, Microsoft or Minecraft. A purchased Minecraft: Java Edition account is required.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      Text("Open-source components", style = MaterialTheme.typography.labelLarge)
+      Terms.NOTICES.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
     Spacer(Modifier.height(24.dp))
   }

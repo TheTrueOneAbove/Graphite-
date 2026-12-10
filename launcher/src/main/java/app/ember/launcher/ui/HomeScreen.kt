@@ -67,6 +67,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ember.launcher.LaunchState
 import app.ember.launcher.LauncherViewModel
 import app.ember.launcher.SignInState
+import app.ember.launcher.core.Terms
 import app.ember.launcher.core.instance.Instance
 import app.ember.launcher.core.runtime.Availability
 import app.ember.launcher.core.runtime.Renderers
@@ -88,6 +89,7 @@ fun HomeScreen(vm: LauncherViewModel, wide: Boolean, goDownload: () -> Unit, mod
       LaunchButton(launch, enabled = instance != null && account != null, onLaunch = vm::launch, onCancel = vm::cancelLaunch)
       if (account == null) Hint("Sign in with a Microsoft account that owns Minecraft: Java Edition to play.")
       LaunchResult(launch, vm::dismissLaunch)
+      Text(Terms.DISCLAIMER, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
     }
   }
   val right: @Composable (Modifier) -> Unit = { m ->
