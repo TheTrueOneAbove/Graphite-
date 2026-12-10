@@ -172,6 +172,12 @@ class ModsTest {
     assertTrue(Level.BLOCK !in levels(inst(), Renderers.MOBILEGLUES))
   }
 
+  @Test fun zinkIsAllowedButFlaggedBecauseItsGlLevelIsAnOverride() {
+    val notes = DistantHorizons.check(inst(renderer = "zink"), Renderers.ZINK, 12288)
+    assertTrue(notes.any { it.level == Level.WARN && "override" in it.text })
+    assertTrue(DistantHorizons.ok(notes))
+  }
+
   @Test fun unknownPluginRendererWarnsInsteadOfBlocking() {
     val plugin = Renderers.GL4ES.copy(id = "plugin:x:y", name = "Other", glVersion = null)
     val l = levels(inst(renderer = plugin.id), plugin)
@@ -181,7 +187,7 @@ class ModsTest {
   @Test fun loaderRules() {
     assertTrue(Level.BLOCK in levels(inst(LoaderType.NONE), Renderers.ZINK))
     assertTrue(Level.WARN in levels(inst(LoaderType.QUILT), Renderers.ZINK))
-    assertTrue(levels(inst(LoaderType.FABRIC), Renderers.ZINK).none { it == Level.WARN || it == Level.BLOCK })
+    assertTrue(levels(inst(LoaderType.FABRIC), Renderers.MOBILEGLUES).none { it == Level.WARN || it == Level.BLOCK })
   }
 
   @Test fun lowMemoryWarns() {

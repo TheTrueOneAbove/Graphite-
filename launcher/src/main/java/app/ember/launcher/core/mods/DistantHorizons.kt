@@ -4,6 +4,7 @@ import app.ember.launcher.core.instance.GcPreset
 import app.ember.launcher.core.instance.Instance
 import app.ember.launcher.core.loader.LoaderType
 import app.ember.launcher.core.runtime.Availability
+import app.ember.launcher.core.runtime.Backend
 import app.ember.launcher.core.runtime.Renderer
 import kotlin.math.min
 
@@ -30,8 +31,10 @@ object DistantHorizons {
     val gl = renderer.glVersion
     when {
       gl == null -> add(Note(Level.WARN, "${renderer.name}: OpenGL level unknown. Distant Horizons needs OpenGL 3.3 or newer."))
-      gl < MIN_GL -> add(Note(Level.BLOCK, "${renderer.name} only provides OpenGL ${gl / 10}.${gl % 10}; Distant Horizons needs 3.3. Switch to MobileGlues or Zink."))
-      else -> add(Note(Level.OK, "${renderer.name} provides OpenGL ${gl / 10}.${gl % 10}."))
+      gl < MIN_GL -> add(Note(Level.BLOCK, "${renderer.name} only reports OpenGL ${gl / 10}.${gl % 10}; Distant Horizons needs 3.3. Switch to MobileGlues or Zink."))
+      // Zink's level is forced with a Mesa override, so what the GPU driver really supports can be lower.
+      renderer.backend == Backend.VULKAN -> add(Note(Level.WARN, "${renderer.name} reports OpenGL ${gl / 10}.${gl % 10} through a Mesa override; real support depends on this device's Vulkan driver."))
+      else -> add(Note(Level.OK, "${renderer.name} reports OpenGL ${gl / 10}.${gl % 10}."))
     }
     val usable = usableMemoryMb(deviceRamMb)
     when {
