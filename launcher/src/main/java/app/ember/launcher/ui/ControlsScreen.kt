@@ -54,9 +54,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.Job
+import kotlin.math.abs
+import kotlin.math.sign
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -130,6 +137,16 @@ private fun Canvas(layout: ControlLayout, selectedId: String?, onSelect: (String
   }
 }
 
+/** Apple's rubber band: resistance grows with distance past the edge and never exceeds [dimension]. */
+private fun rubberband(overshoot: Float, dimension: Float, constant: Float = 0.55f): Float {
+  val o = abs(overshoot)
+  return sign(overshoot) * (o * dimension * constant) / (dimension + constant * o)
+}
+
+/** Where a flick comes to rest: exponential-decay projection used by scroll views (rate 0.99 = a snappier throw). */
+private fun project(velocityPxPerSec: Float, decelerationRate: Float = 0.99f): Float =
+  (velocityPxPerSec / 1000f) * decelerationRate / (1f - decelerationRate)
+
 @Composable
 private fun EditableButton(b: ControlButton, canvas: IntSize, selected: Boolean, onSelect: () -> Unit, onMove: (Float, Float) -> Unit) {
   val cur by rememberUpdatedState(b)
@@ -137,10 +154,12 @@ private fun EditableButton(b: ControlButton, canvas: IntSize, selected: Boolean,
   val select by rememberUpdatedState(onSelect)
   val scope = rememberCoroutineScope()
   val rubber = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+  val settle = remember { arrayOfNulls<Job>(1) }
   var pressed by remember { mutableStateOf(false) }
-  val scale by animateFloatAsState(if (pressed) 0.95f else 1f, motion(), label = "press")
+  val scale by animateFloatAsState(if (pressed) 0.95f else 1f, motion(900f), label = "press")
   val density = LocalDensity.current
   val spring = motion<Offset>()
+  val haptic = LocalHapticFeedback.current
 
   val wPx = b.w * canvas.width
   val hPx = b.h * canvas.height
@@ -150,28 +169,55 @@ private fun EditableButton(b: ControlButton, canvas: IntSize, selected: Boolean,
     Modifier
       .offset { IntOffset((b.x * canvas.width + rubber.value.x).roundToInt(), (b.y * canvas.height + rubber.value.y).roundToInt()) }
       .size(with(density) { wPx.toDp() }, with(density) { hPx.toDp() })
-      .scale(scale)
-      .alpha(b.opacity.coerceIn(0.2f, 1f) .let { if (selected) 1f else it + 0.2f })
+      .graphicsLayer { scaleX = scale; scaleY = scale }
+      .alpha(if (selected) 1f else (b.opacity + 0.2f).coerceIn(0.2f, 1f))
       .clip(shape)
       .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer)
       .border(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, shape)
+      // Feedback on pointer-down, not on release.
       .pointerInput(b.id) { detectTapGestures(onPress = { pressed = true; select(); tryAwaitRelease(); pressed = false }) }
       .pointerInput(b.id, canvas) {
-        // Raw (unclamped) finger position so the button follows 1:1, then rubber-bands past the edges and springs back on release.
+        // `raw` is the unclamped finger position (grab offset preserved), so the button follows 1:1 until an edge.
         var raw = Offset.Zero
+        var atEdge = false
+        val tracker = VelocityTracker()
+        fun release(v: Velocity) {
+          val cw = canvas.width.toFloat(); val ch = canvas.height.toFloat()
+          val maxX = cw - cur.w * cw; val maxY = ch - cur.h * ch
+          val pos = Offset(cur.x * cw, cur.y * ch)
+          if (raw.x !in 0f..maxX || raw.y !in 0f..maxY) {
+            // Past an edge: spring back, handing the finger's velocity to the spring so there is no seam.
+            scope.launch { rubber.animateTo(Offset.Zero, spring, Offset(v.x, v.y) * 0.3f) }
+          } else {
+            val target = Offset((pos.x + project(v.x)).coerceIn(0f, maxX), (pos.y + project(v.y)).coerceIn(0f, maxY))
+            if ((target - pos).getDistance() > 4f) settle[0] = scope.launch {
+              Animatable(pos, Offset.VectorConverter).animateTo(target, spring, Offset(v.x, v.y)) { move(value.x / cw, value.y / ch) }
+            }
+          }
+        }
         detectDragGestures(
-          onDragStart = { raw = Offset(cur.x * canvas.width, cur.y * canvas.height) },
-          onDragEnd = { scope.launch { rubber.animateTo(Offset.Zero, spring) } },
-          onDragCancel = { scope.launch { rubber.animateTo(Offset.Zero, spring) } },
+          onDragStart = {
+            // Grabbing a moving button stops it where it is: it never finishes its animation first.
+            settle[0]?.cancel(); scope.launch { rubber.stop() }
+            raw = Offset(cur.x * canvas.width, cur.y * canvas.height); atEdge = false
+            tracker.resetTracking()
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          },
+          onDragEnd = { release(tracker.calculateVelocity()) },
+          onDragCancel = { release(Velocity.Zero) },
         ) { change, delta ->
           change.consume()
           raw += delta
-          val maxX = canvas.width - cur.w * canvas.width
-          val maxY = canvas.height - cur.h * canvas.height
+          tracker.addPosition(change.uptimeMillis, raw)
+          val cw = canvas.width.toFloat(); val ch = canvas.height.toFloat()
+          val maxX = cw - cur.w * cw; val maxY = ch - cur.h * ch
           val clamped = Offset(raw.x.coerceIn(0f, maxX), raw.y.coerceIn(0f, maxY))
           val over = raw - clamped
-          move(clamped.x / canvas.width, clamped.y / canvas.height)
-          scope.launch { rubber.snapTo(Offset(over.x * 0.3f, over.y * 0.3f)) }
+          move(clamped.x / cw, clamped.y / ch)
+          val hit = over != Offset.Zero
+          if (hit && !atEdge) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) // one tick as the edge is met
+          atEdge = hit
+          scope.launch { rubber.snapTo(Offset(rubberband(over.x, cw), rubberband(over.y, ch))) }
         }
       },
     contentAlignment = Alignment.Center,

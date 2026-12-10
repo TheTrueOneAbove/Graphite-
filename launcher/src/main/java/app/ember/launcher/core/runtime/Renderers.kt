@@ -35,6 +35,8 @@ data class Renderer(
   val libDir: String? = null,
   val minMc: String? = null,
   val maxMc: String? = null,
+  /** OpenGL level the game sees, as major*10+minor (33 = 3.3). Null when unknown, e.g. third-party plugins. */
+  val glVersion: Int? = null,
 )
 
 data class DeviceCaps(val vulkanVersion: Int, val glesVersion: Int) {
@@ -66,7 +68,7 @@ object Renderers {
 
   val GL4ES = Renderer(
     id = "gl4es", name = "GL4ES", summary = "OpenGL 2.1 on GLES 2. Fast and compatible, best for older versions.",
-    backend = Backend.GLES, pojavId = "opengles2", glLib = "libgl4es_114.so", eglLib = "libEGL.so",
+    backend = Backend.GLES, pojavId = "opengles2", glLib = "libgl4es_114.so", eglLib = "libEGL.so", glVersion = 21,
     env = mapOf("LIBGL_ES" to "2", "LIBGL_MIPMAP" to "3", "LIBGL_NORMALIZE" to "1", "LIBGL_NOINTOVLHACK" to "1", "LIBGL_NOERROR" to "1"),
   )
 
@@ -74,12 +76,12 @@ object Renderers {
   val MOBILEGLUES = Renderer(
     id = MOBILEGLUES_ID, name = "MobileGlues", summary = "OpenGL 4.x on GLES 3. Best for 1.17+ and shader packs.",
     backend = Backend.GLES, pojavId = "opengles3_mobileglues", glLib = "libmobileglues.so", eglLib = "libmobileglues.so",
-    env = mapOf("LIBGL_ES" to "3", "LIBGL_EGL" to "libmobileglues.so"), needsPlugin = true, packageName = MOBILEGLUES_PACKAGE,
+    env = mapOf("LIBGL_ES" to "3", "LIBGL_EGL" to "libmobileglues.so"), needsPlugin = true, packageName = MOBILEGLUES_PACKAGE, glVersion = 40,
   )
 
   val ZINK = Renderer(
     id = "zink", name = "Zink (Vulkan)", summary = "OpenGL 4.6 over Vulkan via Mesa. Needs Vulkan 1.1+.",
-    backend = Backend.VULKAN, pojavId = "vulkan_zink", glLib = "libOSMesa.so",
+    backend = Backend.VULKAN, pojavId = "vulkan_zink", glLib = "libOSMesa.so", glVersion = 46,
     env = mapOf("GALLIUM_DRIVER" to "zink", "MESA_GL_VERSION_OVERRIDE" to "4.6", "MESA_GLSL_VERSION_OVERRIDE" to "460"),
   )
 
@@ -175,7 +177,7 @@ object RendererPlugins {
       id = if (isMg) Renderers.MOBILEGLUES_ID else "plugin:$pkg:$pojavId",
       name = name, summary = "Provided by $pkg", backend = if (vulkan) Backend.VULKAN else Backend.GLES,
       pojavId = pojavId, glLib = gl, eglLib = egl, env = env, dlopen = dlopen,
-      packageName = pkg, libDir = nativeDir, minMc = minMc, maxMc = maxMc,
+      packageName = pkg, libDir = nativeDir, minMc = minMc, maxMc = maxMc, glVersion = if (isMg) 40 else null,
     )
   }
 

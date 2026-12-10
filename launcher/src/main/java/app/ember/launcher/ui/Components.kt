@@ -40,6 +40,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
@@ -141,8 +143,9 @@ fun LaunchButton(state: LaunchState, enabled: Boolean, onLaunch: () -> Unit, onC
   )
   val fill = MaterialTheme.colorScheme.primary
   val src = remember { MutableInteractionSource() }
+  val haptic = LocalHapticFeedback.current
   Surface(
-    onClick = { if (busy) onCancel() else onLaunch() }, enabled = enabled || busy, interactionSource = src,
+    onClick = { if (busy) onCancel() else { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLaunch() } }, enabled = enabled || busy, interactionSource = src,
     modifier = modifier.fillMaxWidth().height(64.dp).pressScale(src, 0.98f),
     shape = RoundedCornerShape(24.dp), color = container,
   ) {

@@ -9,6 +9,8 @@ import app.ember.launcher.core.auth.MicrosoftAuth
 import app.ember.launcher.core.controls.ControlStore
 import app.ember.launcher.core.instance.InstanceStore
 import app.ember.launcher.core.loader.LoaderService
+import app.ember.launcher.core.mods.ModIndex
+import app.ember.launcher.core.mods.ModrinthService
 import app.ember.launcher.core.mojang.VersionService
 import app.ember.launcher.core.net.Downloader
 import app.ember.launcher.core.net.Http
@@ -31,6 +33,8 @@ class AppContainer(val context: Context) {
   val downloader get() = Downloader(http, concurrency = settings.downloadThreads.flow.value)
   val versions get() = VersionService(http, dirs, downloader)
   val loaders = LoaderService(http, dirs)
+  val modrinth = ModrinthService(http)
+  fun modIndex(gameDir: File) = ModIndex(File(gameDir, "ember-mods.json"))
   val instances = InstanceStore(dirs)
   val accounts = AccountStore(File(context.filesDir, "accounts.bin"), KeystoreCodec())
   val auth = MicrosoftAuth(http, clientId = {

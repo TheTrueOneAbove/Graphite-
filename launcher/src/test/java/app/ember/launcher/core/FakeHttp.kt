@@ -16,9 +16,9 @@ class FakeHttp {
   private val routes = mutableListOf<Route>()
   val requests = mutableListOf<Pair<String, String>>() // url to request body
 
-  fun on(match: String, code: Int = 200, body: String = "") = on(match) { _, _ -> Reply(code, body.toByteArray()) }
-  fun on(match: String, handler: (Request, String) -> Reply) { routes += Route(match, handler) }
-  fun bytes(match: String, data: ByteArray) = on(match) { _, _ -> Reply(200, data) }
+  fun on(match: String, code: Int = 200, body: String = ""): FakeHttp = on(match) { _, _ -> Reply(code, body.toByteArray()) }
+  fun on(match: String, handler: (Request, String) -> Reply): FakeHttp = apply { routes += Route(match, handler) }
+  fun bytes(match: String, data: ByteArray): FakeHttp = on(match) { _, _ -> Reply(200, data) }
 
   fun client(): OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
     val req = chain.request()

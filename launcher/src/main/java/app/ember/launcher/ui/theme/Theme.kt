@@ -4,7 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -30,11 +30,11 @@ val LocalReduceMotion = compositionLocalOf { false }
 
 /**
  * Every UI animation is a critically damped spring: it can be retargeted mid-flight without a jump and never
- * overshoots. With the system's "remove animations" setting on, motion collapses to an instant change.
+ * overshoots. With the system's "remove animations" setting on, motion becomes a short cross-fade timing instead of a spring.
  */
 @Composable
 fun <T> motion(stiffness: Float = 420f): FiniteAnimationSpec<T> =
-  if (LocalReduceMotion.current) snap() else spring(dampingRatio = 1f, stiffness = stiffness)
+  if (LocalReduceMotion.current) tween(120) else spring(dampingRatio = 1f, stiffness = stiffness)
 
 val Seeds = listOf(0xFFFF7043, 0xFF66BB6A, 0xFF42A5F5, 0xFFAB47BC, 0xFFEC407A, 0xFFFFCA28).map { it.toInt() }
 

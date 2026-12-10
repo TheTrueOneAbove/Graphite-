@@ -7,6 +7,18 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.ui.unit.IntOffset
+import app.ember.launcher.ModInstallState
+import app.ember.launcher.ui.theme.LocalReduceMotion
+import app.ember.launcher.ui.theme.motion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -90,25 +102,44 @@ import java.util.Date
 @Composable
 fun InstancesScreen(vm: LauncherViewModel, goDownload: () -> Unit, modifier: Modifier = Modifier) {
   val list by vm.instances.collectAsStateWithLifecycle()
-  val selected by vm.selectedInstance.collectAsStateWithLifecycle()
   var openId by rememberSaveable { mutableStateOf<String?>(null) }
-  var deleting by remember { mutableStateOf<Instance?>(null) }
+  val gridState = rememberLazyGridState()
   val open = list.firstOrNull { it.id == openId }
+  if (open != null) BackHandler { openId = null }
 
-  if (open != null) {
-    BackHandler { openId = null }
-    InstanceDetail(vm, open, onBack = { openId = null }, modifier)
-    return
+  val fade = motion<Float>()
+  val slide = motion<IntOffset>()
+  val reduce = LocalReduceMotion.current
+  // Opening slides the detail in from the right; closing sends it back the way it came (spatial consistency).
+  AnimatedContent(
+    open?.id, modifier.fillMaxSize(), label = "instances",
+    transitionSpec = {
+      val forward = targetState != null
+      if (reduce) fadeIn(fade) togetherWith fadeOut(fade)
+      else (fadeIn(fade) + slideInHorizontally(slide) { (if (forward) 1 else -1) * it / 8 }) togetherWith
+        (fadeOut(fade) + slideOutHorizontally(slide) { (if (forward) -1 else 1) * it / 8 })
+    },
+  ) { id ->
+    val inst = list.firstOrNull { it.id == id }
+    if (inst != null) InstanceDetail(vm, inst, onBack = { openId = null }, Modifier)
+    else InstanceGrid(vm, list, gridState, goDownload, onOpen = { openId = it })
   }
-  Column(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+}
+
+@Composable
+private fun InstanceGrid(vm: LauncherViewModel, list: List<Instance>, gridState: LazyGridState, goDownload: () -> Unit, onOpen: (String) -> Unit) {
+  val selected by vm.selectedInstance.collectAsStateWithLifecycle()
+  val downloaded by vm.downloaded.collectAsStateWithLifecycle()
+  var deleting by remember { mutableStateOf<Instance?>(null) }
+  Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
     Row(Modifier.padding(top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
       Text("Instances", Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.headlineMedium)
       Button(goDownload) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("New") }
     }
-    if (list.isEmpty()) EmptyState(Icons.Rounded.Inventory2, "No instances yet", "Create one from the Download tab.")
-    else LazyVerticalGrid(GridCells.Adaptive(300.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    if (list.isEmpty()) EmptyState(Icons.Rounded.Inventory2, "No instances yet", "Download a Minecraft version to create one.")
+    else LazyVerticalGrid(GridCells.Adaptive(300.dp), Modifier.fillMaxSize(), gridState, contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       items(list, key = { it.id }) { i ->
-        PressCard(Modifier.fillMaxWidth(), onClick = { openId = i.id }) {
+        PressCard(Modifier.fillMaxWidth(), onClick = { onOpen(i.id) }) {
           Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Column(Modifier.weight(1f)) {
@@ -117,7 +148,10 @@ fun InstancesScreen(vm: LauncherViewModel, goDownload: () -> Unit, modifier: Mod
               }
               if (i.id == selected?.id) Tag("Selected", emphasised = true)
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { Tag(i.loader.label); Tag(i.rendererId.substringBefore(':')); Tag("${i.memoryMb} MB") }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              Tag(i.loader.label); Tag(i.rendererId.substringBefore(':')); Tag("${i.memoryMb} MB")
+              if (i.versionId !in downloaded) Tag("Not downloaded")
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
               OutlinedButton({ vm.select(i.id) }, enabled = i.id != selected?.id) { Text("Select") }
               Spacer(Modifier.weight(1f))
@@ -253,6 +287,9 @@ private fun FileList(vm: LauncherViewModel, inst: Instance, cat: Category) {
   var deleting by remember { mutableStateOf<FileEntry?>(null) }
   val files by produceState<List<FileEntry>?>(null, inst.id, cat, tick) { value = withContext(Dispatchers.IO) { InstanceFiles.list(gameDir, cat) } }
   val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> vm.importFiles(inst, cat, uris) { tick++ } }
+  // A finished Modrinth install lands in this folder, so refresh the list when it completes.
+  val modState by vm.modInstall.collectAsStateWithLifecycle()
+  LaunchedEffect(modState is ModInstallState.Done) { if (modState is ModInstallState.Done) tick++ }
 
   Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
     Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -260,10 +297,12 @@ private fun FileList(vm: LauncherViewModel, inst: Instance, cat: Category) {
       if (cat != Category.WORLDS && cat != Category.SCREENSHOTS) OutlinedButton({ picker.launch(arrayOf("*/*")) }) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Import") }
     }
     val list = files
-    if (list == null) Unit
-    else if (list.isEmpty()) EmptyState(Icons.Rounded.Folder, "Nothing here", "Files you add to this folder show up automatically.")
-    else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      items(list, key = { it.file.name }) { e ->
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      if (cat == Category.MODS) item(key = "mods-panel") { ModsPanel(vm, inst, tick) { tick++ } }
+      if (list != null && list.isEmpty()) item(key = "empty") {
+        Text("Nothing here yet. Files you add to this folder show up automatically.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+      items(list.orEmpty(), key = { it.file.name }) { e ->
         PressCard(Modifier.fillMaxWidth()) {
           Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

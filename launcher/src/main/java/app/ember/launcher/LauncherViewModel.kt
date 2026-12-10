@@ -57,6 +57,20 @@ sealed interface LaunchState {
   data class Failed(val message: String) : LaunchState
 }
 
+sealed interface DownloadState {
+  data object Idle : DownloadState
+  data class Working(val label: String, val progress: Float?) : DownloadState
+  data class Done(val name: String) : DownloadState
+  data class Failed(val message: String) : DownloadState
+}
+
+sealed interface ModInstallState {
+  data object Idle : ModInstallState
+  data class Working(val label: String, val progress: Float?) : ModInstallState
+  data class Done(val message: String) : ModInstallState
+  data class Failed(val message: String) : ModInstallState
+}
+
 class LauncherViewModel(app: Application) : AndroidViewModel(app) {
   private val c = (app as LauncherApp).container
   val settings = c.settings
@@ -69,6 +83,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
   val signIn = MutableStateFlow<SignInState>(SignInState.Idle)
   val launchState = MutableStateFlow<LaunchState>(LaunchState.Idle)
   val log = MutableStateFlow<List<String>>(emptyList())
+  val download = MutableStateFlow<DownloadState>(DownloadState.Idle)
+  val modInstall = MutableStateFlow<ModInstallState>(ModInstallState.Idle)
+  /** Version ids whose files were fully downloaded (a marker file is written after every verified install). */
+  val downloaded = MutableStateFlow(readDownloaded())
 
   val activeAccount: StateFlow<Account?> = combine(accounts, settings.activeAccount.flow) { list, id ->
     list.firstOrNull { it.uuid == id } ?: list.firstOrNull()
@@ -79,6 +97,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
   }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
   private var signInJob: Job? = null
+  private var downloadJob: Job? = null
+  private var modJob: Job? = null
   private var launchJob: Job? = null
 
   init { refreshManifest(); refreshRenderers() }
@@ -169,6 +189,72 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
   }
 
+  // ---- downloading game versions
+
+  private fun readDownloaded(): Set<String> =
+    c.dirs.versions.listFiles { f -> File(f, DONE_MARKER).isFile }.orEmpty().map { it.name }.toSet()
+
+  private fun markDownloaded(vararg ids: String) {
+    ids.forEach { id -> File(c.dirs.versionJson(id).parentFile!!, DONE_MARKER).apply { parentFile!!.mkdirs(); writeText("") } }
+    downloaded.value = readDownloaded()
+  }
+
+  fun isDownloaded(i: Instance) = i.versionId in downloaded.value
+
+  /** Creates the instance, then downloads the client, libraries and assets right away so Play starts instantly later. */
+  fun downloadAndCreate(ref: VersionRef, name: String, loader: LoaderType, loaderVersion: String?) {
+    if (downloadJob?.isActive == true) return
+    downloadJob = viewModelScope.launch {
+      try {
+        download.value = DownloadState.Working("Preparing ${ref.id}", null)
+        val free = withContext(Dispatchers.IO) { c.dirs.root.apply { mkdirs() }.usableSpace }
+        if (free < MIN_FREE_BYTES) throw java.io.IOException("Not enough free storage: ${free shr 20} MB free, about 1.5 GB needed.")
+        val inst = createInstance(ref, name, loader, loaderVersion)
+        c.versions.install(inst.versionId, c.dirs.gameDir(inst.id)) { p ->
+          download.value = DownloadState.Working("${inst.name}: ${p.filesDone} of ${p.filesTotal} files", p.fraction)
+        }
+        withContext(Dispatchers.IO) { markDownloaded(inst.versionId, inst.mcVersion) }
+        download.value = DownloadState.Done(inst.name)
+      } catch (e: CancellationException) { download.value = DownloadState.Idle; throw e
+      } catch (e: Exception) { download.value = DownloadState.Failed(e.message ?: "Download failed") }
+    }
+  }
+
+  fun cancelDownload() { downloadJob?.cancel() }
+  fun dismissDownload() { if (downloadJob?.isActive != true) download.value = DownloadState.Idle }
+
+  // ---- mods (Modrinth)
+
+  suspend fun modPlan(project: String, i: Instance) = c.modrinth.plan(project, i.mcVersion, i.loader)
+  suspend fun searchMods(query: String, i: Instance) = c.modrinth.search(query, i.mcVersion, i.loader)
+
+  /** Project id -> installed jar name, for jars that are still on disk. */
+  fun modsInstalled(i: Instance): Map<String, String> {
+    val dir = c.dirs.gameDir(i.id)
+    return c.modIndex(dir).installed(File(dir, "mods"))
+  }
+
+  fun installMod(i: Instance, project: String, onDone: () -> Unit) {
+    if (modJob?.isActive == true) return
+    modJob = viewModelScope.launch {
+      try {
+        modInstall.value = ModInstallState.Working("Finding a compatible build", null)
+        val plan = c.modrinth.plan(project, i.mcVersion, i.loader)
+          ?: throw java.io.IOException("No build for Minecraft ${i.mcVersion} on ${i.loader.label}.")
+        val dir = c.dirs.gameDir(i.id)
+        c.modrinth.install(plan, File(dir, "mods"), c.modIndex(dir), c.downloader) { p ->
+          modInstall.value = ModInstallState.Working("Downloading ${plan.main.file.filename}", p.fraction)
+        }
+        val extra = plan.items.size - 1
+        modInstall.value = ModInstallState.Done("Installed ${plan.main.file.filename}" + if (extra > 0) " and $extra required mod" + (if (extra > 1) "s" else "") else "")
+        onDone()
+      } catch (e: CancellationException) { modInstall.value = ModInstallState.Idle; throw e
+      } catch (e: Exception) { modInstall.value = ModInstallState.Failed(e.message ?: "Install failed") }
+    }
+  }
+
+  fun dismissModInstall() { if (modJob?.isActive != true) modInstall.value = ModInstallState.Idle }
+
   // ---- launching
 
   private fun say(line: String) = log.update { (it + line).takeLast(300) }
@@ -195,6 +281,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val installed = c.versions.install(inst.versionId, c.dirs.gameDir(inst.id)) { p ->
           launchState.value = LaunchState.Preparing("Downloading game files  ${p.filesDone}/${p.filesTotal}", p.fraction)
         }
+        withContext(Dispatchers.IO) { markDownloaded(inst.versionId, inst.mcVersion) }
         launchState.value = LaunchState.Preparing("Preparing launch", null)
         val rendererEnv = if (renderer.id == Renderers.MOBILEGLUES_ID) withContext(Dispatchers.IO) {
           MobileGluesConfig.write(File(getApplication<Application>().filesDir, "mobileglues"), inst)
@@ -219,4 +306,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
   private fun fail(msg: String) { say("Error: $msg"); launchState.value = LaunchState.Failed(msg) }
 
   fun dismissLaunch() { if (launchJob?.isActive != true) launchState.value = LaunchState.Idle }
+
+  private companion object {
+    const val DONE_MARKER = ".ember-complete"
+    const val MIN_FREE_BYTES = 1_500_000_000L
+  }
 }

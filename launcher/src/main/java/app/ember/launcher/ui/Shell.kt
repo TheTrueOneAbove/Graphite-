@@ -5,8 +5,10 @@ package app.ember.launcher.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -49,7 +51,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ember.launcher.LauncherViewModel
+import androidx.compose.ui.unit.IntOffset
 import app.ember.launcher.ui.theme.EmberTheme
+import app.ember.launcher.ui.theme.LocalReduceMotion
 import app.ember.launcher.ui.theme.motion
 
 private enum class Screen(val label: String, val icon: ImageVector) {
@@ -80,6 +84,8 @@ private fun Shell(vm: LauncherViewModel) {
 
   val cs = MaterialTheme.colorScheme
   val spec = motion<Float>()
+  val slide = motion<IntOffset>()
+  val reduce = LocalReduceMotion.current
   Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(cs.surface, cs.surfaceContainerLow)))) {
     Row(Modifier.weight(1f).fillMaxWidth()) {
       if (wide) NavigationRail(Modifier.fillMaxHeight(), containerColor = Color.Transparent) {
@@ -92,7 +98,14 @@ private fun Shell(vm: LauncherViewModel) {
         Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(
           WindowInsets.safeDrawing.only(if (wide) WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom else WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         ),
-        transitionSpec = { (fadeIn(spec) + scaleIn(spec, 0.98f)) togetherWith (fadeOut(spec) + scaleOut(spec, 0.98f)) },
+        transitionSpec = {
+          // New content arrives from the side it sits on in the nav (right for later tabs, left for earlier), and the old one
+          // leaves the opposite way, so going back retraces the same path. Reduced motion gets a plain cross-fade.
+          val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+          if (reduce) fadeIn(spec) togetherWith fadeOut(spec)
+          else if (wide) (fadeIn(spec) + slideInVertically(slide) { dir * it / 14 }) togetherWith (fadeOut(spec) + slideOutVertically(slide) { -dir * it / 14 })
+          else (fadeIn(spec) + slideInHorizontally(slide) { dir * it / 10 }) togetherWith (fadeOut(spec) + slideOutHorizontally(slide) { -dir * it / 10 })
+        },
         label = "screen",
       ) { sc ->
         when (sc) {
