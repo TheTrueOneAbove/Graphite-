@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "Cal AI"
 
 include(":app")
+include(":launcher")

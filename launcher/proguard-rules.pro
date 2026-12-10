@@ -1,0 +1,4 @@
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.**
+-keepclassmembers class app.ember.launcher.** { *** Companion; }
+-keepclasseswithmembers class app.ember.launcher.** { kotlinx.serialization.KSerializer serializer(...); }
