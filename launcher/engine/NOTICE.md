@@ -10,6 +10,11 @@ run time, so you can replace them with your own build of these sources.
 Changes from upstream:
 - `Android.mk`: the AWT modules (`pojavexec_awt`, `awt_xawt`, `awt_headless`) were removed; Minecraft does not need them.
 - `awt_bridge.c` and `awt_xawt/` were removed for the same reason.
+- `Application.mk`: links with `-z max-page-size=16384` so the libraries load on 16 KB-page devices.
+- The Java classes in `src/main/java` (`org.lwjgl.glfw.CallbackBridge`, `net.kdt.pojavlaunch.Logger`, `...utils.JREUtils`,
+  `com.oracle.dalvik.VMLauncher`) are adapted from PojavLauncher because the native code binds to those exact names.
+  `@CriticalNative` and `CriticalNativeTest` were dropped, so the library uses ordinary JNI calls; `Logger` loads the
+  library in a static block; `ExitActivity` only forwards to the launcher's own exit screen.
 
 `engine/fetch-binaries.sh` downloads the prebuilt LWJGL / GL4ES / OpenAL / FreeType libraries and the LWJGL+GLFW classes
 jar from the same Pojav commit into `engine/vendor/` (not committed). Their upstream licences apply: LWJGL (BSD-3-Clause),

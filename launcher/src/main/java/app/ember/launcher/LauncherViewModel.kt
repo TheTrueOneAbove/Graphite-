@@ -126,7 +126,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
   private var runtimeJob: Job? = null
 
   // Nothing touches the network until the user has accepted the terms; acceptTerms() starts the first fetch.
-  init { if (termsOk()) refreshManifest(); refreshRenderers() }
+  init { EngineFiles.clearStaleRequest(app); if (termsOk()) refreshManifest(); refreshRenderers() }
 
   fun dirsGameDir(i: Instance): File = c.dirs.gameDir(i.id)
   fun controlStore() = c.controls
@@ -339,7 +339,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val dm = getApplication<Application>().resources.displayMetrics
         val sized = if (inst.width > 0 && inst.height > 0) inst
         else inst.copy(width = maxOf(dm.widthPixels, dm.heightPixels) and 1.inv(), height = minOf(dm.widthPixels, dm.heightPixels) and 1.inv())
-        val plan = c.planner.plan(sized, installed, account, renderer, rendererEnv, deviceRamMb = deviceRamMb())
+        // `natives_directory` is where the JVM finds LWJGL's native libraries: the ones shipped inside this app.
+        val nativesDir = File(getApplication<Application>().applicationInfo.nativeLibraryDir)
+        val plan = c.planner.plan(sized, installed, account, renderer, rendererEnv, nativesDir = nativesDir, deviceRamMb = deviceRamMb())
         say("Java ${plan.javaMajor} · ${renderer.name} · ${plan.jvmArgs.first { it.startsWith("-Xmx") }}")
         say(plan.redacted())
 

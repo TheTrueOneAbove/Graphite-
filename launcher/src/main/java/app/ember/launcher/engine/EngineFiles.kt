@@ -32,6 +32,9 @@ object EngineFiles {
     check(tmp.renameTo(f)) { "Could not write the launch request" }
   }
 
+  /** A request left behind (the game never started) would keep an access token on disk. */
+  fun clearStaleRequest(ctx: Context) { specFile(ctx).delete() }
+
   fun takeSpec(ctx: Context): GameSpec? {
     val f = specFile(ctx)
     if (!f.isFile) return null

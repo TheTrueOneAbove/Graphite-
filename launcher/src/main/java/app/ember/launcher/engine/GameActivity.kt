@@ -39,18 +39,20 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    val s = held ?: EngineFiles.takeSpec(this)?.also { held = it }
-    if (s == null) { finish(); return } // nothing to run: the request was already consumed by an earlier start
-    spec = s
+    // Always consume the request: it holds the access token. A JVM that is already running cannot be restarted in this
+    // process, so a second Play while it runs just brings the running game back.
+    val fresh = EngineFiles.takeSpec(this)
+    if (!jvmStarted.get() && fresh != null) held = fresh
+    spec = held ?: run { finish(); return }
 
     goImmersive()
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    CallbackBridge.appContext = applicationContext // first touch of the bridge classes: this loads libpojavexec.so
     if (!logReady) {
       val log = EngineFiles.logFile(this).also { it.parentFile?.mkdirs(); it.writeText("") } // Logger.begin() needs the file to exist
       Logger.begin(log.path)
       logReady = true
     }
-    CallbackBridge.appContext = applicationContext
 
     surface = SurfaceView(this).also { it.holder.addCallback(this) }
     input = GameInputView(this, ControlStore(File(filesDir, "controls/default.json")).load(), ::openMenu)
