@@ -213,6 +213,52 @@ class EngineTest {
     assertEquals(ld, env["LD_LIBRARY_PATH"])
   }
 
+  @Test fun `the native bridge's unchecked variables always have a value`() {
+    val bare = spec.copy(env = emptyMap())
+    val env = JvmCommand.env(bare, paths, "ld")
+    listOf("POJAV_RENDERER", "LIBGL_ES", "FORCE_VSYNC", "POJAV_NATIVEDIR", "TMPDIR").forEach { assertNotNull(it, env[it]) }
+    assertEquals("3", JvmCommand.env(bare.copy(env = mapOf("LIBGL_ES" to "3")), paths, "ld")["LIBGL_ES"]) // renderer wins
+  }
+
+  @Test fun `extra library directories come last on the linker path`() {
+    val layout = JvmCommand.JreLayout("/rt/lib", "/rt/lib/server")
+    assertTrue(JvmCommand.ldLibraryPath(layout, "/native", listOf("/plugin/lib")).endsWith(":/native:/plugin/lib"))
+  }
+
+  @Test fun `keys map to GLFW codes`() {
+    assertEquals(65, KeyMap.glfw(android.view.KeyEvent.KEYCODE_A)); assertEquals(90, KeyMap.glfw(android.view.KeyEvent.KEYCODE_Z))
+    assertEquals(48, KeyMap.glfw(android.view.KeyEvent.KEYCODE_0)); assertEquals(290, KeyMap.glfw(android.view.KeyEvent.KEYCODE_F1))
+    assertEquals(301, KeyMap.glfw(android.view.KeyEvent.KEYCODE_F12)); assertEquals(256, KeyMap.glfw(android.view.KeyEvent.KEYCODE_ESCAPE))
+    assertEquals(259, KeyMap.glfw(android.view.KeyEvent.KEYCODE_DEL)); assertEquals(340, KeyMap.glfw(android.view.KeyEvent.KEYCODE_SHIFT_LEFT))
+    assertEquals(0, KeyMap.glfw(android.view.KeyEvent.KEYCODE_VOLUME_UP))
+  }
+
+  @Test fun `logs lose tokens and ids before they are shown or shared`() {
+    val jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijk123"
+    val out = LogRedactor.redact("args: --username Steve --accessToken $jwt --uuid 1234-5678\nXSTS $jwt end")
+    assertFalse(out.contains("eyJ")); assertFalse(out.contains("1234-5678"))
+    assertTrue(out.contains("--username Steve")) // the name is not a secret
+    assertEquals("nothing to hide", LogRedactor.redact("nothing to hide"))
+  }
+
+  @Test fun `a plugin renderer's libraries are found in its own app`() {
+    val plan = app.ember.launcher.core.runtime.LaunchPlan(21, File("/g"), listOf("-Xmx1G"), "Main", listOf("--accessToken", "tok-secret-123"), mapOf("POJAV_RENDERER" to "opengles3_mobileglues"), emptyList(), listOf("tok-secret-123"))
+    val plugin = app.ember.launcher.core.runtime.Renderers.GL4ES.copy(glLib = "libmobileglues.so", dlopen = listOf("libhelper.so"), libDir = "/data/app/mg/lib/arm64")
+    val spec = GameSpecs.from(plan, plugin, "Test", File("/rt/jre21"), queuedInput = false)
+    assertEquals("/data/app/mg/lib/arm64/libmobileglues.so", spec.glLib)
+    assertEquals(listOf("/data/app/mg/lib/arm64/libhelper.so"), spec.preload)
+    assertEquals(listOf("/data/app/mg/lib/arm64"), spec.extraLibDirs)
+    assertFalse(spec.queuedInput)
+    assertEquals(listOf("tok-secret-123"), spec.secrets)
+    val builtIn = GameSpecs.from(plan, app.ember.launcher.core.runtime.Renderers.GL4ES, "Test", File("/rt/jre21"), true)
+    assertEquals("libgl4es_114.so", builtIn.glLib); assertTrue(builtIn.extraLibDirs.isEmpty())
+  }
+
+  @Test fun `the launch request survives the trip through a file`() {
+    val back = app.ember.launcher.core.AppJson.decodeFromString(GameSpec.serializer(), app.ember.launcher.core.AppJson.encodeToString(GameSpec.serializer(), spec))
+    assertEquals(spec, back)
+  }
+
   @Test fun `redaction hides tokens but ignores trivially short values`() {
     assertEquals("--accessToken ***", JvmCommand.redact("--accessToken tok-secret-123", listOf("tok-secret-123")))
     assertEquals("a b c", JvmCommand.redact("a b c", listOf("b"))) // would otherwise mangle every "b"

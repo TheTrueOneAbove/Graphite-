@@ -18,7 +18,7 @@ data class LaunchPlan(
   val gameArgs: List<String>,
   val env: Map<String, String>,
   val classpath: List<File>,
-  private val secrets: List<String>,
+  val secrets: List<String>,
 ) {
   val argv: List<String> get() = jvmArgs + mainClass + gameArgs
 
@@ -100,11 +100,6 @@ class LaunchPlanner(private val dirs: LauncherDirs, private val launcherVersion:
   }
 }
 
-/** The only piece that cannot be built in Kotlin: starting a JVM inside the app and bridging GLFW/EGL to a Surface. */
-interface GameEngine {
-  suspend fun run(plan: LaunchPlan): Int
-}
-
 sealed interface Readiness {
   data object Ready : Readiness
   data class MissingRuntime(val major: Int) : Readiness
@@ -112,11 +107,9 @@ sealed interface Readiness {
 }
 
 object EngineLocator {
-  /** No native engine ships with this build; this is the single place one plugs in. */
-  fun find(): GameEngine? = null
-
-  fun readiness(dirs: LauncherDirs, plan: LaunchPlan): Readiness = when {
-    find() == null -> Readiness.MissingEngine
+  /** [engineAvailable]: this build contains the native bridge and the GLFW class jar (see `launcher/engine/fetch-binaries.sh`). */
+  fun readiness(dirs: LauncherDirs, plan: LaunchPlan, engineAvailable: Boolean): Readiness = when {
+    !engineAvailable -> Readiness.MissingEngine
     !JavaRuntimes.isInstalled(dirs, plan.javaMajor) -> Readiness.MissingRuntime(plan.javaMajor)
     else -> Readiness.Ready
   }

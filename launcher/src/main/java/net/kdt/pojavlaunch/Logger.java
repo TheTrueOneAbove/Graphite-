@@ -6,6 +6,11 @@ package net.kdt.pojavlaunch;
  */
 
 public class Logger {
+    static {
+        // The natives live in libpojavexec.so; make sure it is loaded no matter which class is touched first.
+        System.loadLibrary("pojavexec");
+    }
+
     /** Print the text to the log file if not censored */
     public static native void appendToLog(String text);
 

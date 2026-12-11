@@ -74,7 +74,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.okhttp)
-  implementation("com.bytedance:bytehook:1.0.9")
+  implementation("com.bytedance:bytehook:1.1.1")
   implementation("org.tukaani:xz:1.10")
 
   testImplementation(libs.junit)

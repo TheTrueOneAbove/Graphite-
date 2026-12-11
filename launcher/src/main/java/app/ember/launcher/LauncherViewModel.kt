@@ -3,6 +3,7 @@ package app.ember.launcher
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
@@ -17,7 +18,14 @@ import app.ember.launcher.core.instance.Instance
 import app.ember.launcher.core.loader.LoaderType
 import app.ember.launcher.core.mojang.VersionManifest
 import app.ember.launcher.core.mojang.VersionRef
+import app.ember.launcher.core.engine.GameSpecs
+import app.ember.launcher.core.engine.RuntimeInstaller
+import app.ember.launcher.core.engine.RuntimeSource
+import app.ember.launcher.core.net.DownloadTask
 import app.ember.launcher.core.runtime.Availability
+import app.ember.launcher.core.runtime.JavaRuntimes
+import app.ember.launcher.engine.EngineFiles
+import app.ember.launcher.engine.GameActivity
 import app.ember.launcher.core.runtime.EngineLocator
 import app.ember.launcher.core.runtime.MobileGluesConfig
 import app.ember.launcher.core.runtime.Readiness
@@ -36,6 +44,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 sealed interface Async<out T> {
   data object Loading : Async<Nothing>
@@ -53,9 +62,17 @@ sealed interface SignInState {
 sealed interface LaunchState {
   data object Idle : LaunchState
   data class Preparing(val label: String, val progress: Float?) : LaunchState
-  /** Everything is downloaded and planned, but the native pieces needed to actually start Java are missing. */
+  /** Everything is downloaded and planned, but something needed to actually start Java is missing. */
   data class Blocked(val title: String, val detail: String) : LaunchState
   data class Failed(val message: String) : LaunchState
+}
+
+sealed interface RuntimeState {
+  data object Idle : RuntimeState
+  data class Working(val label: String, val progress: Float?) : RuntimeState
+  /** [sha256] is of the downloaded file, shown so it can be checked against the release. */
+  data class Done(val majors: List<Int>, val sha256: String) : RuntimeState
+  data class Failed(val message: String) : RuntimeState
 }
 
 sealed interface DownloadState {
@@ -86,6 +103,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
   val log = MutableStateFlow<List<String>>(emptyList())
   val download = MutableStateFlow<DownloadState>(DownloadState.Idle)
   val modInstall = MutableStateFlow<ModInstallState>(ModInstallState.Idle)
+  val runtimeState = MutableStateFlow<RuntimeState>(RuntimeState.Idle)
+  /** Java majors installed on this device, refreshed after every install. */
+  val runtimes = MutableStateFlow(installedMajors())
+  /** False when this build was made without the native bridge (see launcher/engine/fetch-binaries.sh). */
+  val engineAvailable: Boolean = EngineFiles.available(app)
   /** Version ids whose files were fully downloaded (a marker file is written after every verified install). */
   val downloaded = MutableStateFlow(readDownloaded())
 
@@ -101,13 +123,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
   private var downloadJob: Job? = null
   private var modJob: Job? = null
   private var launchJob: Job? = null
+  private var runtimeJob: Job? = null
 
   // Nothing touches the network until the user has accepted the terms; acceptTerms() starts the first fetch.
   init { if (termsOk()) refreshManifest(); refreshRenderers() }
 
   fun dirsGameDir(i: Instance): File = c.dirs.gameDir(i.id)
   fun controlStore() = c.controls
-  fun runtimeInstalled(major: Int) = app.ember.launcher.core.runtime.JavaRuntimes.isInstalled(c.dirs, major)
+  fun runtimeInstalled(major: Int) = JavaRuntimes.isInstalled(c.dirs, major)
+  private fun installedMajors() = JavaRuntimes.KNOWN.filter { JavaRuntimes.isInstalled(c.dirs, it) }
   fun deviceRamMb(): Long = ActivityManager.MemoryInfo().also { (getApplication<Application>().getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it) }.totalMem / (1024 * 1024)
   fun availability(r: Renderer): Availability = Renderers.availability(r, caps)
 
@@ -311,22 +335,94 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val rendererEnv = if (renderer.id == Renderers.MOBILEGLUES_ID) withContext(Dispatchers.IO) {
           MobileGluesConfig.write(File(getApplication<Application>().filesDir, "mobileglues"), inst)
         } else emptyMap()
-        val plan = c.planner.plan(inst, installed, account, renderer, rendererEnv, deviceRamMb = deviceRamMb())
+        // The game window fills the screen, so ask for that size; the engine corrects it to the real surface.
+        val dm = getApplication<Application>().resources.displayMetrics
+        val sized = if (inst.width > 0 && inst.height > 0) inst
+        else inst.copy(width = maxOf(dm.widthPixels, dm.heightPixels) and 1.inv(), height = minOf(dm.widthPixels, dm.heightPixels) and 1.inv())
+        val plan = c.planner.plan(sized, installed, account, renderer, rendererEnv, deviceRamMb = deviceRamMb())
         say("Java ${plan.javaMajor} · ${renderer.name} · ${plan.jvmArgs.first { it.startsWith("-Xmx") }}")
         say(plan.redacted())
 
-        when (val r = EngineLocator.readiness(c.dirs, plan)) {
-          Readiness.Ready -> launchState.value = LaunchState.Idle // unreachable until an engine exists
-          is Readiness.MissingRuntime -> launchState.value = LaunchState.Blocked("Java ${r.major} runtime not installed", "Game files are ready. Install a Java ${r.major} runtime pack to start the game.")
+        when (val r = EngineLocator.readiness(c.dirs, plan, engineAvailable)) {
+          Readiness.Ready -> {
+            val spec = GameSpecs.from(plan, renderer, "${inst.name} (${inst.versionId})", JavaRuntimes.dir(c.dirs, plan.javaMajor), queuedInput = installed.version.arguments != null)
+            withContext(Dispatchers.IO) {
+              EngineFiles.writeSpec(getApplication(), spec)
+              c.instances.save(inst.copy(lastPlayedMs = System.currentTimeMillis()))
+            }
+            instances.value = withContext(Dispatchers.IO) { c.instances.list() }
+            say("Starting the game")
+            getApplication<Application>().startActivity(Intent(getApplication(), GameActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            launchState.value = LaunchState.Idle
+          }
+          is Readiness.MissingRuntime -> launchState.value = LaunchState.Blocked(
+            "Java ${r.major} is not installed",
+            "Game files are ready. Open Settings > Java runtimes and install them once (about 150 MB), then press Play again.",
+          )
           Readiness.MissingEngine -> launchState.value = LaunchState.Blocked(
-            "Game files ready — native engine missing",
-            "Everything is downloaded and the launch command is built (see Console). This build has no native JVM/GLFW bridge, so the game cannot start yet.",
+            "This build has no game engine",
+            "The native bridge was not bundled. Run launcher/engine/fetch-binaries.sh and rebuild the app (see launcher/README.md).",
           )
         }
       } catch (e: CancellationException) { throw e
       } catch (e: Exception) { fail(e.message ?: e.javaClass.simpleName) }
     }
   }
+
+  // ---- Java runtimes
+
+  /** Downloads PojavLauncher's release and installs the Java runtimes inside it. They are OpenJDK builds for Android. */
+  fun installRuntimes() {
+    if (!termsOk()) return run { runtimeState.value = RuntimeState.Failed(NEED_TERMS) }
+    val app = getApplication<Application>()
+    runtime {
+      val apk = File(app.cacheDir, "runtime-source.apk")
+      try {
+        runtimeState.value = RuntimeState.Working("Downloading Java runtimes", 0f)
+        c.downloader.downloadAll(listOf(DownloadTask(RuntimeSource.POJAV_APK_URL, apk, size = RuntimeSource.POJAV_APK_SIZE))) { p ->
+          runtimeState.value = RuntimeState.Working("Downloading Java runtimes", p.fraction)
+        }
+        installRuntimesFrom(apk)
+      } finally { apk.delete() }
+    }
+  }
+
+  /** For runtimes obtained elsewhere: any PojavLauncher APK, picked with the system file picker. */
+  fun importRuntimes(uri: Uri) = runtime {
+    val app = getApplication<Application>()
+    val apk = File(app.cacheDir, "runtime-import.apk")
+    try {
+      runtimeState.value = RuntimeState.Working("Reading the file", null)
+      withContext(Dispatchers.IO) {
+        (app.contentResolver.openInputStream(uri) ?: throw IOException("Could not open the file")).use { i -> apk.outputStream().use { o -> i.copyTo(o) } }
+      }
+      installRuntimesFrom(apk)
+    } finally { apk.delete() }
+  }
+
+  private suspend fun installRuntimesFrom(apk: File) {
+    runtimeState.value = RuntimeState.Working("Checking the file", null)
+    val sha = withContext(Dispatchers.IO) { RuntimeInstaller.sha256(apk) }
+    val pin = RuntimeSource.POJAV_APK_SHA256
+    if (pin.isNotEmpty() && !pin.equals(sha, ignoreCase = true)) throw IOException("This is not the expected PojavLauncher release (SHA-256 $sha).")
+    val unpack = File(getApplication<Application>().applicationInfo.nativeLibraryDir, "libunpack200.so").takeIf { it.isFile }
+    val installed = withContext(Dispatchers.IO) {
+      RuntimeInstaller(c.dirs, unpack200 = unpack).installFromApk(apk) { runtimeState.value = RuntimeState.Working(it, null) }
+    }
+    runtimes.value = installedMajors()
+    say("Installed Java ${installed.map { it.major }.sorted().joinToString(", ")}")
+    runtimeState.value = RuntimeState.Done(installed.map { it.major }.sorted(), sha)
+  }
+
+  private fun runtime(block: suspend () -> Unit) {
+    if (runtimeJob?.isActive == true) return
+    runtimeJob = viewModelScope.launch {
+      try { block() } catch (e: CancellationException) { throw e
+      } catch (e: Exception) { say("Runtime install failed: ${e.message}"); runtimeState.value = RuntimeState.Failed(e.message ?: e.javaClass.simpleName) }
+    }
+  }
+
+  fun dismissRuntime() { if (runtimeJob?.isActive != true) runtimeState.value = RuntimeState.Idle }
 
   private fun fail(msg: String) { say("Error: $msg"); launchState.value = LaunchState.Failed(msg) }
 

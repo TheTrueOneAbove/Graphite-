@@ -7,3 +7,10 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
+
+# The native bridge (libpojavexec.so) binds to these classes and methods by name from C.
+-keep class net.kdt.pojavlaunch.** { *; }
+-keep class com.oracle.dalvik.** { *; }
+-keep class org.lwjgl.glfw.CallbackBridge { *; }
+-keepclasseswithmembernames class * { native <methods>; }
+-keep class app.ember.launcher.engine.GameExit { *; }

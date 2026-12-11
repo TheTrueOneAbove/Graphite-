@@ -4,8 +4,9 @@ import kotlinx.serialization.Serializable
 import java.io.File
 
 /**
- * Everything the game process needs, passed from the launcher UI process through an Intent extra.
- * Holds the access token (inside [gameArgs]); [secrets] lists what to blank out of anything logged.
+ * Everything the game process needs, handed over from the launcher process through a private file that the game process
+ * deletes as soon as it has read it. Holds the access token (inside [gameArgs]); [secrets] lists what to blank out of
+ * anything logged.
  */
 @Serializable
 data class GameSpec(
@@ -21,6 +22,12 @@ data class GameSpec(
   /** Renderer OpenGL library, e.g. libgl4es_114.so. */
   val glLib: String,
   val secrets: List<String> = emptyList(),
+  /** Libraries to dlopen before the JVM starts, e.g. a renderer plugin's helpers. */
+  val preload: List<String> = emptyList(),
+  /** Added to the linker path, e.g. a renderer plugin app's native library directory. */
+  val extraLibDirs: List<String> = emptyList(),
+  /** Versions with an `arguments` block (1.13+) use GLFW's queued input; older ones poll. */
+  val queuedInput: Boolean = true,
 )
 
 /** Device facts the command depends on. Plain values so the builder runs on a JVM unit test. */
@@ -52,9 +59,13 @@ object JvmCommand {
   }
 
   /** What the dynamic linker searches: JRE first, then the system, then our own libraries. */
-  fun ldLibraryPath(layout: JreLayout, nativeLibDir: String): String =
-    listOf("${layout.libDir}/jli", layout.libDir, "/system/lib64", "/vendor/lib64", "/vendor/lib64/hw", nativeLibDir).joinToString(":")
+  fun ldLibraryPath(layout: JreLayout, nativeLibDir: String, extra: List<String> = emptyList()): String =
+    (listOf("${layout.libDir}/jli", layout.libDir, "/system/lib64", "/vendor/lib64", "/vendor/lib64/hw", nativeLibDir) + extra).joinToString(":")
 
+  /**
+   * Environment for the game process. The native bridge reads several of these with no null check (a missing
+   * `FORCE_VSYNC` or `LIBGL_ES` would crash it), so they always have a value; the renderer's own settings override them.
+   */
   fun env(spec: GameSpec, paths: EnginePaths, ld: String): Map<String, String> = linkedMapOf(
     "POJAV_NATIVEDIR" to paths.nativeLibDir,
     "JAVA_HOME" to spec.javaHome,
@@ -63,6 +74,10 @@ object JvmCommand {
     "LD_LIBRARY_PATH" to ld,
     "AWTSTUB_WIDTH" to paths.windowWidth.toString(),
     "AWTSTUB_HEIGHT" to paths.windowHeight.toString(),
+    "POJAV_RENDERER" to "opengles2",
+    "LIBGL_ES" to "2",
+    "FORCE_VSYNC" to "false",
+    "MESA_GLSL_CACHE_DIR" to paths.cacheDir,
   ).also { it.putAll(spec.env) }
 
   /**

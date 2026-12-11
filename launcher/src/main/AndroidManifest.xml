@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Lets the game use the network's own DNS servers. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Lets the launcher discover installed renderer plugin apps (e.g. MobileGlues). -->
     <queries>
@@ -27,5 +30,23 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The JVM runs inside this process and ends it when the game exits, so every launch starts clean. -->
+        <activity
+            android:name=".engine.GameActivity"
+            android:process=":game"
+            android:exported="false"
+            android:theme="@style/Theme.Ember.Game"
+            android:screenOrientation="sensorLandscape"
+            android:resizeableActivity="false"
+            tools:ignore="DiscouragedApi,NonResizeableActivity"
+            android:windowSoftInputMode="adjustNothing|stateHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|layoutDirection|fontScale|locale|colorMode" />
+
+        <activity
+            android:name=".engine.GameExitActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Ember" />
     </application>
 </manifest>

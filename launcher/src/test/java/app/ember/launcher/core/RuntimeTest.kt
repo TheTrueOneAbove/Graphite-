@@ -55,9 +55,10 @@ class RuntimeTest {
     assertEquals(8, JavaRuntimes.requiredMajor(installed(Fixtures.legacyVersion)))
   }
 
-  @Test fun nothingLaunchesWithoutAnEngine() {
+  @Test fun readinessNamesTheFirstThingMissing() {
     val plan = LaunchPlanner(dirs, "1").plan(inst, installed(), acc, Renderers.GL4ES)
-    assertEquals(Readiness.MissingEngine, EngineLocator.readiness(dirs, plan))
+    assertEquals(Readiness.MissingEngine, EngineLocator.readiness(dirs, plan, engineAvailable = false))
+    assertEquals(Readiness.MissingRuntime(plan.javaMajor), EngineLocator.readiness(dirs, plan, engineAvailable = true))
   }
 
   // -- renderers

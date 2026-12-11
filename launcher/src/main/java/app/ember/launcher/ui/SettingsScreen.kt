@@ -3,6 +3,8 @@
 package app.ember.launcher.ui
 
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,14 +21,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -46,9 +51,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ember.launcher.BuildConfig
 import app.ember.launcher.LauncherViewModel
+import app.ember.launcher.RuntimeState
 import app.ember.launcher.core.Terms
 import app.ember.launcher.core.runtime.Availability
-import app.ember.launcher.core.runtime.EngineLocator
 import app.ember.launcher.core.runtime.JavaRuntimes
 import app.ember.launcher.ui.theme.Mono
 import app.ember.launcher.ui.theme.Seeds
@@ -111,11 +116,37 @@ fun SettingsScreen(vm: LauncherViewModel, modifier: Modifier = Modifier) {
     }
 
     Group("Java runtimes") {
+      val installed by vm.runtimes.collectAsStateWithLifecycle()
+      val rt by vm.runtimeState.collectAsStateWithLifecycle()
+      val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.importRuntimes(uri) }
       JavaRuntimes.KNOWN.forEach { m ->
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text("Java $m", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-          Tag(if (vm.runtimeInstalled(m)) "Installed" else "Not installed", emphasised = vm.runtimeInstalled(m))
+          Tag(if (m in installed) "Installed" else "Not installed", emphasised = m in installed)
         }
+      }
+      Text(
+        "Minecraft needs Java. Ember installs OpenJDK builds for Android (GPLv2 with Classpath Exception) taken from PojavLauncher's open-source release: " +
+          "about 150 MB from github.com, once. A version the release does not contain stays \"Not installed\".",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      when (val r = rt) {
+        is RuntimeState.Working -> {
+          Text(r.label, style = MaterialTheme.typography.bodyMedium)
+          if (r.progress != null) LinearProgressIndicator({ r.progress }, Modifier.fillMaxWidth()) else LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        is RuntimeState.Done -> {
+          Text("Installed Java ${r.majors.joinToString(", ")}.", style = MaterialTheme.typography.bodyMedium)
+          Text("File SHA-256 (compare with the release before trusting it):", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          SelectionContainer { Text(r.sha256, style = Mono) }
+        }
+        is RuntimeState.Failed -> Text(r.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        RuntimeState.Idle -> Unit
+      }
+      val busy = rt is RuntimeState.Working
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(vm::installRuntimes, Modifier.weight(1f), enabled = !busy) { Text(if (installed.isEmpty()) "Download and install" else "Reinstall") }
+        OutlinedButton({ picker.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Import file") }
       }
     }
 
@@ -153,7 +184,7 @@ fun SettingsScreen(vm: LauncherViewModel, modifier: Modifier = Modifier) {
 
     Group("About") {
       Text("Ember Launcher ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall)
-      Text("Native game engine: " + if (EngineLocator.find() == null) "not bundled in this build — the game can be prepared but not started." else "available", style = MaterialTheme.typography.bodySmall)
+      Text("Game engine: " + if (vm.engineAvailable) "included" else "not included in this build, so the game can be prepared but not started.", style = MaterialTheme.typography.bodySmall)
       Text("Open-source components", style = MaterialTheme.typography.labelLarge)
       Terms.NOTICES.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
