@@ -284,8 +284,11 @@ private fun AccountPanel(vm: LauncherViewModel, close: () -> Unit) {
   val cs = MaterialTheme.colorScheme
 
   // Leaving the panel stops a sign-in that is still waiting; a finished one closes it, back on the Play button.
-  val before = remember { accounts.size }
-  LaunchedEffect(accounts.size) { if (accounts.size > before) close() }
+  var wasWorking by remember { mutableStateOf(false) }
+  LaunchedEffect(state) {
+    if (state is SignInState.Working) wasWorking = true
+    else if (state == SignInState.Idle && wasWorking) close()
+  }
   PanelScaffold("Accounts", onBack = { vm.cancelSignIn(); close() }) {
     run {
       accounts.forEach { a ->

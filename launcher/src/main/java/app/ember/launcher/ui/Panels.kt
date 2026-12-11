@@ -75,6 +75,8 @@ fun PanelLayer(host: PanelHost, modifier: Modifier = Modifier) {
 /** Title bar with a back arrow, then a scrolling column that makes room for the status bar, navigation bar and keyboard. */
 @Composable
 fun PanelScaffold(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+  // Composed after the layer's own handler, so it runs first: the system back gesture takes the same path as the arrow.
+  BackHandler(onBack = onBack)
   Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
       IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
