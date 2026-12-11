@@ -15,6 +15,15 @@ android {
     targetSdk = 36
     versionCode = 1
     versionName = "0.1.0"
+    // The game engine (JVM bridge, LWJGL, GL4ES) is only built and shipped for 64-bit ARM phones.
+    ndk { abiFilters += listOf("arm64-v8a") }
+  }
+  ndkVersion = "25.2.9519653"
+  externalNativeBuild { ndkBuild { path = file("engine/jni/Android.mk") } }
+  // Prebuilt natives + the LWJGL/GLFW jar from engine/fetch-binaries.sh (absent => engine is reported missing at run time).
+  sourceSets.getByName("main") {
+    jniLibs.srcDir("engine/vendor/jniLibs")
+    assets.srcDir("engine/vendor/assets")
   }
 
   buildTypes {
@@ -33,8 +42,13 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    prefab = true // bytehook, used by the exit hook
   }
-  packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+  packaging {
+    resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    // The JVM dlopen()s these by path, so they must be extracted to the native library directory.
+    jniLibs { useLegacyPackaging = true; pickFirsts += "**/libbytehook.so" }
+  }
   testOptions { unitTests.isReturnDefaultValues = true }
 }
 
@@ -60,6 +74,8 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.okhttp)
+  implementation("com.bytedance:bytehook:1.0.9")
+  implementation("org.tukaani:xz:1.10")
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

@@ -16,3 +16,6 @@
 local.properties
 .env
 debug.keystore
+
+# Prebuilt game-engine binaries fetched by launcher/engine/fetch-binaries.sh
+launcher/engine/vendor/

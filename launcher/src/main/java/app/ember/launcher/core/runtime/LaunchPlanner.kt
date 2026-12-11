@@ -1,6 +1,7 @@
 package app.ember.launcher.core.runtime
 
 import app.ember.launcher.core.LauncherDirs
+import app.ember.launcher.core.engine.JvmCommand
 import app.ember.launcher.core.auth.Account
 import app.ember.launcher.core.instance.Instance
 import app.ember.launcher.core.mojang.InstalledVersion
@@ -39,8 +40,9 @@ object JavaRuntimes {
 
   fun dir(dirs: LauncherDirs, major: Int) = File(dirs.runtimes, "jre$major")
 
+  /** Java 8 keeps its libraries in `lib/aarch64/`, 11+ in `lib/`; [JvmCommand.layout] knows which. */
   fun isInstalled(dirs: LauncherDirs, major: Int): Boolean =
-    dir(dirs, major).let { File(it, "lib/server/libjvm.so").isFile || File(it, "lib/libjvm.so").isFile }
+    File(JvmCommand.layout(dir(dirs, major)).jvmDir, "libjvm.so").isFile
 }
 
 class LaunchPlanner(private val dirs: LauncherDirs, private val launcherVersion: String) {

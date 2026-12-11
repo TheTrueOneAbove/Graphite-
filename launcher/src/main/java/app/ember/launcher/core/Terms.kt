@@ -42,6 +42,9 @@ object Terms {
     Host("maven.quiltmc.org", "Quilt loader libraries (only when you install Quilt)"),
     Host("api.modrinth.com", "Mod search and compatibility (only when you open Mods)"),
     Host("cdn.modrinth.com", "Mod downloads (only when you install a mod)"),
+    Host("github.com", "Java runtime download (only when you install Java from PojavLauncher's release)"),
+    Host("objects.githubusercontent.com", "Java runtime download (GitHub's file storage, reached from github.com)"),
+    Host("release-assets.githubusercontent.com", "Java runtime download (GitHub's file storage, reached from github.com)"),
   )
 
   const val HOSTS_NOTE = "These are the usual servers. Exact download addresses come from Mojang's and the mod loaders' own metadata, " +
