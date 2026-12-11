@@ -33,6 +33,7 @@ import app.ember.launcher.core.runtime.Renderer
 import app.ember.launcher.core.runtime.RendererPlugins
 import app.ember.launcher.core.runtime.Renderers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -184,7 +185,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         signIn.value = SignInState.Idle
       } catch (e: CancellationException) { signIn.value = SignInState.Idle; throw e
       } catch (e: AuthException) { signIn.value = SignInState.Failed(e.message ?: "Sign-in failed")
-      } catch (e: Exception) { signIn.value = SignInState.Failed(e.message ?: "Sign-in failed") }
+      } catch (e: Throwable) { signIn.value = SignInState.Failed(e.message ?: e.javaClass.simpleName) }
     }
   }
 
@@ -194,7 +195,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
   private fun saveAccounts(list: List<Account>) {
     accounts.value = list
-    viewModelScope.launch(Dispatchers.IO) { c.accounts.save(list) }
+    // The Keystore can fail on some devices. The account then lasts for this session instead of taking the app down.
+    viewModelScope.launch(Dispatchers.IO + onError) { runCatching { c.accounts.save(list) }.onFailure { say("Could not store the account securely: ${it.message ?: it.javaClass.simpleName}") } }
   }
 
   private suspend fun freshAccount(a: Account): Account {
@@ -211,19 +213,19 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
   suspend fun createInstance(ref: VersionRef, name: String, loader: LoaderType, loaderVersion: String?): Instance {
     val versionId = if (loader == LoaderType.NONE || loaderVersion == null) ref.id else c.loaders.install(loader, ref.id, loaderVersion)
     val inst = Instance(name = name.ifBlank { ref.id }, mcVersion = ref.id, loader = loader, loaderVersion = loaderVersion, versionId = versionId)
-    withContext(Dispatchers.IO) { c.instances.save(inst) }
-    instances.value = c.instances.list(); select(inst.id)
+    instances.value = withContext(Dispatchers.IO) { c.instances.save(inst); c.instances.list() }
+    select(inst.id)
     return inst
   }
 
-  fun update(i: Instance) = viewModelScope.launch(Dispatchers.IO) { c.instances.save(i); instances.update { l -> l.map { if (it.id == i.id) i else it } } }
+  fun update(i: Instance) = viewModelScope.launch(Dispatchers.IO + onError) { c.instances.save(i); instances.update { l -> l.map { if (it.id == i.id) i else it } } }
 
-  fun duplicate(i: Instance) = viewModelScope.launch(Dispatchers.IO) { c.instances.duplicate(i); instances.value = c.instances.list() }
+  fun duplicate(i: Instance) = viewModelScope.launch(Dispatchers.IO + onError) { c.instances.duplicate(i); instances.value = c.instances.list() }
 
-  fun delete(i: Instance) = viewModelScope.launch(Dispatchers.IO) { c.instances.delete(i.id); instances.value = c.instances.list() }
+  fun delete(i: Instance) = viewModelScope.launch(Dispatchers.IO + onError) { c.instances.delete(i.id); instances.value = c.instances.list() }
 
   fun importFiles(i: Instance, cat: Category, uris: List<Uri>, done: () -> Unit) {
-    viewModelScope.launch(Dispatchers.IO) {
+    viewModelScope.launch(Dispatchers.IO + onError) {
       val cr = getApplication<Application>().contentResolver
       uris.forEach { u ->
         val name = cr.query(u, null, null, null, null)?.use { q -> if (q.moveToFirst()) q.getString(q.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null } ?: "import"
@@ -263,7 +265,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         withContext(Dispatchers.IO) { markDownloaded(inst.versionId, inst.mcVersion) }
         download.value = DownloadState.Done(inst.name)
       } catch (e: CancellationException) { download.value = DownloadState.Idle; throw e
-      } catch (e: Exception) { download.value = DownloadState.Failed(e.message ?: "Download failed") }
+      } catch (e: Throwable) { download.value = DownloadState.Failed(e.message ?: e.javaClass.simpleName) }
     }
   }
 
@@ -297,7 +299,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         modInstall.value = ModInstallState.Done("Installed ${plan.main.file.filename}" + if (extra > 0) " and $extra required mod" + (if (extra > 1) "s" else "") else "")
         onDone()
       } catch (e: CancellationException) { modInstall.value = ModInstallState.Idle; throw e
-      } catch (e: Exception) { modInstall.value = ModInstallState.Failed(e.message ?: "Install failed") }
+      } catch (e: Throwable) { modInstall.value = ModInstallState.Failed(e.message ?: e.javaClass.simpleName) }
     }
   }
 
@@ -306,6 +308,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
   // ---- launching
 
   private fun say(line: String) = log.update { (it + line).takeLast(300) }
+
+  /** Last line of defence for background work nobody awaits: it ends up in the log instead of killing the app. */
+  private val onError = CoroutineExceptionHandler { _, e -> say("Error: ${e.message ?: e.javaClass.simpleName}") }
 
   fun cancelLaunch() { launchJob?.cancel(); launchState.value = LaunchState.Idle }
 
@@ -368,7 +373,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
           )
         }
       } catch (e: CancellationException) { throw e
-      } catch (e: Exception) { fail(e.message ?: e.javaClass.simpleName) }
+      } catch (e: Throwable) { fail(e.message ?: e.javaClass.simpleName) }
     }
   }
 
@@ -421,7 +426,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     if (runtimeJob?.isActive == true) return
     runtimeJob = viewModelScope.launch {
       try { block() } catch (e: CancellationException) { throw e
-      } catch (e: Exception) { say("Runtime install failed: ${e.message}"); runtimeState.value = RuntimeState.Failed(e.message ?: e.javaClass.simpleName) }
+      } catch (e: Throwable) { say("Runtime install failed: ${e.message}"); runtimeState.value = RuntimeState.Failed(e.message ?: e.javaClass.simpleName) }
     }
   }
 

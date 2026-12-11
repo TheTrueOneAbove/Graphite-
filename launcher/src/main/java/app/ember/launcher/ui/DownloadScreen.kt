@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,9 +38,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -75,7 +73,7 @@ fun DownloadScreen(vm: LauncherViewModel, onCreated: () -> Unit, modifier: Modif
   val downloaded by vm.downloaded.collectAsStateWithLifecycle()
   var kind by rememberSaveable { mutableStateOf(Kind.RELEASE) }
   var query by rememberSaveable { mutableStateOf("") }
-  var picked by remember { mutableStateOf<VersionRef?>(null) }
+  val panels = LocalPanels.current
 
   Column(modifier.fillMaxSize().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
     Spacer(Modifier.height(8.dp))
@@ -92,10 +90,9 @@ fun DownloadScreen(vm: LauncherViewModel, onCreated: () -> Unit, modifier: Modif
         Text(m.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
         Button(vm::refreshManifest) { Icon(Icons.Rounded.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Retry") }
       }
-      is Async.Ready -> VersionList(m.value, kind, query, downloaded) { picked = it }
+      is Async.Ready -> VersionList(m.value, kind, query, downloaded) { ref -> panels.open { close -> NewInstancePanel(vm, ref, close) } }
     }
   }
-  picked?.let { CreateInstanceDialog(vm, it, busy = download is DownloadState.Working, onDismiss = { picked = null }) }
 }
 
 @Composable
@@ -119,8 +116,10 @@ private fun VersionList(m: VersionManifest, kind: Kind, query: String, downloade
 }
 
 @Composable
-private fun CreateInstanceDialog(vm: LauncherViewModel, ref: VersionRef, busy: Boolean, onDismiss: () -> Unit) {
+private fun NewInstancePanel(vm: LauncherViewModel, ref: VersionRef, close: () -> Unit) {
   val account by vm.activeAccount.collectAsStateWithLifecycle()
+  val download by vm.download.collectAsStateWithLifecycle()
+  val busy = download is DownloadState.Working
   var name by remember { mutableStateOf(ref.id) }
   var loader by remember { mutableStateOf(LoaderType.NONE) }
   var loaderVersion by remember(loader) { mutableStateOf<String?>(null) }
@@ -128,44 +127,38 @@ private fun CreateInstanceDialog(vm: LauncherViewModel, ref: VersionRef, busy: B
     value = if (loader == LoaderType.NONE) emptyList() else vm.loaderVersions(loader, ref.id)
     loaderVersion = value?.firstOrNull()
   }
+  val cs = MaterialTheme.colorScheme
 
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text("Minecraft ${ref.id}") },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") })
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-          LoaderType.entries.forEachIndexed { i, l ->
-            SegmentedButton(loader == l, { loader = l }, SegmentedButtonDefaults.itemShape(i, LoaderType.entries.size)) { Text(l.label) }
-          }
-        }
-        if (loader != LoaderType.NONE) when {
-          versions == null -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.width(18.dp).height(18.dp), strokeWidth = 2.dp); Text("Loading ${loader.label} versions…") }
-          versions!!.isEmpty() -> Text("${loader.label} doesn't support ${ref.id} yet.", color = MaterialTheme.colorScheme.error)
-          else -> Text("${loader.label} ${loaderVersion}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Text(
-          when {
-            account == null -> "Sign in with a Microsoft account that owns Minecraft: Java Edition first (Play tab). The game is downloaded from Mojang for that account only."
-            busy -> "Another download is running. Wait for it to finish or cancel it first."
-            else -> "Downloads the game, libraries and assets from Mojang now (about 1 GB) so Play starts right away."
-          },
-          style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+  PanelScaffold("Minecraft ${ref.id}", onBack = close) {
+    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") })
+    Text("Mod loader", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      LoaderType.entries.forEach { l -> FilterChip(loader == l, { loader = l }, { Text(l.label) }) }
+    }
+    if (loader != LoaderType.NONE) when {
+      versions == null -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Text("Loading ${loader.label} versions…")
       }
-    },
-    confirmButton = {
-      Button(
-        enabled = account != null && !busy && (loader == LoaderType.NONE || loaderVersion != null),
-        onClick = { vm.downloadAndCreate(ref, name.trim(), loader, loaderVersion); onDismiss() },
-      ) { Text("Download") }
-    },
-    dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-  )
+      versions.orEmpty().isEmpty() -> Text("${loader.label} doesn't support ${ref.id} yet.", color = cs.error)
+      else -> Text("${loader.label} ${loaderVersion.orEmpty()}", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+    }
+    Text(
+      when {
+        account == null -> "Sign in with a Microsoft account that owns Minecraft: Java Edition first (Play tab). The game is downloaded from Mojang for that account only."
+        busy -> "Another download is running. Wait for it to finish or cancel it first."
+        else -> "Downloads the game, libraries and assets from Mojang now (about 1 GB) so Play starts right away."
+      },
+      style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+    )
+    Button(
+      onClick = { vm.downloadAndCreate(ref, name.trim(), loader, loaderVersion); close() },
+      enabled = account != null && !busy && (loader == LoaderType.NONE || loaderVersion != null),
+      modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+    ) { Text("Download") }
+  }
 }
 
-/** Progress lives outside the dialog, so the user can keep browsing (or leave the tab) while the files arrive. */
+/** Progress lives outside the panel, so the user can keep browsing (or leave the tab) while the files arrive. */
 @Composable
 private fun DownloadBanner(state: DownloadState, onCancel: () -> Unit, onOpen: () -> Unit, onDismiss: () -> Unit) {
   val haptic = LocalHapticFeedback.current

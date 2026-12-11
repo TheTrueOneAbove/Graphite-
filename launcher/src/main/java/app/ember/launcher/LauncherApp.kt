@@ -20,6 +20,11 @@ import java.io.File
 
 class LauncherApp : Application() {
   val container by lazy { AppContainer(this) }
+
+  override fun onCreate() {
+    super.onCreate()
+    CrashReporter.install(this)
+  }
 }
 
 /** Hand-wired dependencies: small enough that a DI framework would only add startup cost. */

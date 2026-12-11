@@ -53,7 +53,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -102,8 +101,8 @@ fun HomeScreen(vm: LauncherViewModel, wide: Boolean, goDownload: () -> Unit, goS
   val renderers by vm.renderers.collectAsStateWithLifecycle()
   val installedJava by vm.runtimes.collectAsStateWithLifecycle()
   val downloaded by vm.downloaded.collectAsStateWithLifecycle()
-  var showAccounts by rememberSaveable { mutableStateOf(false) }
-  var showInstances by rememberSaveable { mutableStateOf(false) }
+  val panels = LocalPanels.current
+  val openAccounts: () -> Unit = { panels.open { close -> AccountPanel(vm, close) } }
 
   val renderer = Renderers.byId(instance?.rendererId ?: "gl4es", renderers)
   val checks = remember(instance, account?.name, installedJava, renderers, downloaded) {
@@ -111,17 +110,17 @@ fun HomeScreen(vm: LauncherViewModel, wide: Boolean, goDownload: () -> Unit, goS
   }
   val action = when {
     instance == null -> PrimaryAction("Choose a version", Icons.Rounded.CloudDownload, goDownload)
-    account == null -> PrimaryAction("Sign in to play", Icons.Rounded.Person, { showAccounts = true })
+    account == null -> PrimaryAction("Sign in to play", Icons.Rounded.Person, openAccounts)
     else -> PrimaryAction("Play", Icons.Rounded.PlayArrow, vm::launch, isLaunch = true)
   }
   val onCheck: (Check) -> Unit = { c ->
-    when (c.id) { "account" -> showAccounts = true; "version" -> goDownload(); else -> goSettings() }
+    when (c.id) { "account" -> openAccounts(); "version" -> goDownload(); else -> goSettings() }
   }
   val problem = launch is LaunchState.Blocked || launch is LaunchState.Failed
 
   val header: @Composable () -> Unit = {
-    TopBar(account?.name, account?.skinUrl) { showAccounts = true }
-    Hero(instance, renderers.firstOrNull { it.id == instance?.rendererId }?.name, launch, action, vm::cancelLaunch) { if (instance == null) goDownload() else showInstances = true }
+    TopBar(account?.name, account?.skinUrl, openAccounts)
+    Hero(instance, renderers.firstOrNull { it.id == instance?.rendererId }?.name, launch, action, vm::cancelLaunch) { if (instance == null) goDownload() else panels.open { close -> InstancePanel(vm, onNew = { close(); goDownload() }, close) } }
     LaunchResult(launch, goSettings, vm::dismissLaunch)
   }
   val details: @Composable () -> Unit = {
@@ -142,9 +141,6 @@ fun HomeScreen(vm: LauncherViewModel, wide: Boolean, goDownload: () -> Unit, goS
       Arrangement.spacedBy(14.dp),
     ) { header(); details() }
   }
-
-  if (showAccounts) AccountSheet(vm) { showAccounts = false }
-  if (showInstances) InstancePicker(vm, onNew = { showInstances = false; goDownload() }) { showInstances = false }
 }
 
 @Composable
@@ -173,11 +169,7 @@ internal fun Hero(i: Instance?, rendererName: String?, launch: LaunchState, acti
   val cs = MaterialTheme.colorScheme
   val shape = RoundedCornerShape(32.dp)
   Column(
-    Modifier.fillMaxWidth().clip(shape)
-      .background(Brush.verticalGradient(listOf(cs.primaryContainer, cs.surfaceContainerHigh)))
-      .drawBehind { // a soft ember glow from the top corner: depth without an image asset
-        drawRect(Brush.radialGradient(listOf(cs.primary.copy(alpha = 0.28f), Color.Transparent), center = Offset(size.width * 0.92f, 0f), radius = size.width * 0.75f))
-      }
+    Modifier.fillMaxWidth().clip(shape).background(cs.primaryContainer)
       .border(rimLight(), shape),
   ) {
     Column(
@@ -282,7 +274,7 @@ private fun LogCard(vm: LauncherViewModel, forceOpen: Boolean) {
 }
 
 @Composable
-private fun AccountSheet(vm: LauncherViewModel, onDismiss: () -> Unit) {
+private fun AccountPanel(vm: LauncherViewModel, close: () -> Unit) {
   val accounts by vm.accounts.collectAsStateWithLifecycle()
   val active by vm.activeAccount.collectAsStateWithLifecycle()
   val state by vm.signIn.collectAsStateWithLifecycle()
@@ -291,9 +283,11 @@ private fun AccountSheet(vm: LauncherViewModel, onDismiss: () -> Unit) {
   val clipboard = LocalClipboardManager.current
   val cs = MaterialTheme.colorScheme
 
-  ModalBottomSheet(onDismissRequest = { vm.cancelSignIn(); onDismiss() }) {
-    Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), Arrangement.spacedBy(10.dp)) {
-      Text("Accounts", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 4.dp))
+  // Leaving the panel stops a sign-in that is still waiting; a finished one closes it, back on the Play button.
+  val before = remember { accounts.size }
+  LaunchedEffect(accounts.size) { if (accounts.size > before) close() }
+  PanelScaffold("Accounts", onBack = { vm.cancelSignIn(); close() }) {
+    run {
       accounts.forEach { a ->
         val selected = a.uuid == active?.uuid
         Row(
@@ -322,7 +316,7 @@ private fun AccountSheet(vm: LauncherViewModel, onDismiss: () -> Unit) {
           Text(s.code.userCode, fontSize = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp, color = cs.primary)
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ clipboard.setText(AnnotatedString(s.code.userCode)) }) { Text("Copy code") }
-            Button({ ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(s.code.verificationUri))) }) { Text("Open page") }
+            Button({ runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(s.code.verificationUri))) } }) { Text("Open page") }
           }
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Text("Waiting for you to finish…", style = MaterialTheme.typography.bodySmall)
@@ -338,17 +332,16 @@ private fun AccountSheet(vm: LauncherViewModel, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun InstancePicker(vm: LauncherViewModel, onNew: () -> Unit, onDismiss: () -> Unit) {
+private fun InstancePanel(vm: LauncherViewModel, onNew: () -> Unit, close: () -> Unit) {
   val list by vm.instances.collectAsStateWithLifecycle()
   val selected by vm.selectedInstance.collectAsStateWithLifecycle()
   val cs = MaterialTheme.colorScheme
-  ModalBottomSheet(onDismissRequest = onDismiss) {
-    Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), Arrangement.spacedBy(6.dp)) {
-      Text("Instances", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 6.dp))
+  PanelScaffold("Instances", onBack = close) {
+    run {
       list.forEach { i ->
         val on = i.id == selected?.id
         Column(
-          Modifier.fillMaxWidth().pressClickable(role = androidx.compose.ui.semantics.Role.RadioButton, shape = RoundedCornerShape(20.dp)) { vm.select(i.id); onDismiss() }
+          Modifier.fillMaxWidth().pressClickable(role = androidx.compose.ui.semantics.Role.RadioButton, shape = RoundedCornerShape(20.dp)) { vm.select(i.id); close() }
             .background(if (on) cs.secondaryContainer else Color.Transparent).padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
           Text(i.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

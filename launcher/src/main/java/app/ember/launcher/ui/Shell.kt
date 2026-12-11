@@ -92,13 +92,18 @@ fun EmberApp(vm: LauncherViewModel) {
     Crossfade(Terms.accepted(terms), animationSpec = fade, label = "terms") { ok ->
       if (ok) Shell(vm) else LegalGate(onAccept = vm::acceptTerms, onDecline = finish)
     }
+    CrashNotice()
   }
 }
 
 @Composable
 private fun Shell(vm: LauncherViewModel) {
   var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
-  val wide = LocalConfiguration.current.screenWidthDp >= 600
+  val panels = remember { PanelHost() }
+  val config = LocalConfiguration.current
+  val wide = config.screenWidthDp >= 600
+  // A phone on its side is wide but short: five labelled rail items would not fit, so the labels go.
+  val shortScreen = config.screenHeightDp < 480
   // A renderer plugin may have been installed while we were in the background.
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshRenderers() }
 
@@ -117,10 +122,12 @@ private fun Shell(vm: LauncherViewModel) {
     Row(Modifier.fillMaxSize()) {
       if (wide) NavigationRail(Modifier.fillMaxHeight(), containerColor = Color.Transparent) {
         Spacer(Modifier.weight(1f))
-        Screen.entries.forEach { sc -> NavigationRailItem(screen == sc, { screen = sc }, { Icon(sc.icon, sc.label) }, label = { Text(sc.label) }) }
+        Screen.entries.forEach { sc ->
+          NavigationRailItem(screen == sc, { screen = sc }, { Icon(sc.icon, sc.label) }, label = if (shortScreen) null else ({ Text(sc.label) }), alwaysShowLabel = !shortScreen)
+        }
         Spacer(Modifier.weight(1f))
       }
-      CompositionLocalProvider(LocalDockInset provides dockInset) {
+      CompositionLocalProvider(LocalDockInset provides dockInset, LocalPanels provides panels) {
         AnimatedContent(
           screen,
           Modifier.weight(1f).fillMaxHeight()
@@ -155,5 +162,6 @@ private fun Shell(vm: LauncherViewModel) {
         Modifier.padding(start = 16.dp, end = 16.dp, bottom = navBottom + 12.dp).widthIn(max = 460.dp),
       )
     }
+    CompositionLocalProvider(LocalPanels provides panels) { PanelLayer(panels) }
   }
 }
