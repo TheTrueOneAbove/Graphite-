@@ -95,7 +95,8 @@ fun ControlsScreen(vm: LauncherViewModel, wide: Boolean, modifier: Modifier = Mo
     Canvas(layout, selectedId, onSelect = { selectedId = it }, onMove = { id, x, y -> layout = layout.with(layout.buttons.first { it.id == id }.copy(x = x, y = y)) }, modifier = m)
   }
   val panel: @Composable (Modifier) -> Unit = { m ->
-    Column(m.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+    val scroll = rememberScrollState()
+    Column(m.scrollEdgeFade(scroll, 20.dp).verticalScroll(scroll), Arrangement.spacedBy(12.dp)) {
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton({
           val b = ControlButton(layout.nextId(), GameKey.ATTACK, 0.45f, 0.4f)
@@ -113,7 +114,7 @@ fun ControlsScreen(vm: LauncherViewModel, wide: Boolean, modifier: Modifier = Mo
     if (wide) Row(Modifier.fillMaxSize().padding(bottom = 12.dp), Arrangement.spacedBy(16.dp)) {
       canvas(Modifier.weight(1f).align(Alignment.Top))
       panel(Modifier.width(280.dp).fillMaxSize())
-    } else Column(Modifier.fillMaxSize().padding(bottom = 12.dp), Arrangement.spacedBy(12.dp)) {
+    } else Column(Modifier.fillMaxSize().padding(bottom = LocalDockInset.current + 8.dp), Arrangement.spacedBy(12.dp)) {
       canvas(Modifier.fillMaxWidth())
       panel(Modifier.fillMaxWidth().weight(1f))
     }

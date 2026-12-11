@@ -63,7 +63,7 @@ sealed interface LaunchState {
   data object Idle : LaunchState
   data class Preparing(val label: String, val progress: Float?) : LaunchState
   /** Everything is downloaded and planned, but something needed to actually start Java is missing. */
-  data class Blocked(val title: String, val detail: String) : LaunchState
+  data class Blocked(val title: String, val detail: String, val opensSettings: Boolean = false) : LaunchState
   data class Failed(val message: String) : LaunchState
 }
 
@@ -360,6 +360,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
           is Readiness.MissingRuntime -> launchState.value = LaunchState.Blocked(
             "Java ${r.major} is not installed",
             "Game files are ready. Open Settings > Java runtimes and install them once (about 150 MB), then press Play again.",
+            opensSettings = true,
           )
           Readiness.MissingEngine -> launchState.value = LaunchState.Blocked(
             "This build has no game engine",

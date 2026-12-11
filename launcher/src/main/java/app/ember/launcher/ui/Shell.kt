@@ -3,6 +3,7 @@
 package app.ember.launcher.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,7 +13,12 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
@@ -32,21 +38,22 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -97,39 +104,53 @@ private fun Shell(vm: LauncherViewModel) {
   val spec = motion<Float>()
   val slide = motion<IntOffset>()
   val reduce = LocalReduceMotion.current
-  Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(cs.surface, cs.surfaceContainerLow)))) {
-    Row(Modifier.weight(1f).fillMaxWidth()) {
+  val density = LocalDensity.current
+  val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+  // The dock gets out of the keyboard's way: typing is the task, navigation can wait.
+  val imeUp = WindowInsets.ime.getBottom(density) > 0
+  val dockInset = if (wide || imeUp) 0.dp else DockHeight + 12.dp * 2 + navBottom
+
+  Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(cs.surface, cs.surfaceContainerLow)))) {
+    Row(Modifier.fillMaxSize()) {
       if (wide) NavigationRail(Modifier.fillMaxHeight(), containerColor = Color.Transparent) {
         Spacer(Modifier.weight(1f))
         Screen.entries.forEach { sc -> NavigationRailItem(screen == sc, { screen = sc }, { Icon(sc.icon, sc.label) }, label = { Text(sc.label) }) }
         Spacer(Modifier.weight(1f))
       }
-      AnimatedContent(
-        screen,
-        Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(
-          WindowInsets.safeDrawing.only(if (wide) WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom else WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-        ),
-        transitionSpec = {
-          // New content arrives from the side it sits on in the nav (right for later tabs, left for earlier), and the old one
-          // leaves the opposite way, so going back retraces the same path. Reduced motion gets a plain cross-fade.
-          val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-          if (reduce) fadeIn(spec) togetherWith fadeOut(spec)
-          else if (wide) (fadeIn(spec) + slideInVertically(slide) { dir * it / 14 }) togetherWith (fadeOut(spec) + slideOutVertically(slide) { -dir * it / 14 })
-          else (fadeIn(spec) + slideInHorizontally(slide) { dir * it / 10 }) togetherWith (fadeOut(spec) + slideOutHorizontally(slide) { -dir * it / 10 })
-        },
-        label = "screen",
-      ) { sc ->
-        when (sc) {
-          Screen.HOME -> HomeScreen(vm, wide, goDownload = { screen = Screen.DOWNLOAD })
-          Screen.DOWNLOAD -> DownloadScreen(vm, onCreated = { screen = Screen.INSTANCES })
-          Screen.INSTANCES -> InstancesScreen(vm, goDownload = { screen = Screen.DOWNLOAD })
-          Screen.CONTROLS -> ControlsScreen(vm, wide)
-          Screen.SETTINGS -> SettingsScreen(vm)
+      CompositionLocalProvider(LocalDockInset provides dockInset) {
+        AnimatedContent(
+          screen,
+          Modifier.weight(1f).fillMaxHeight()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(if (wide) WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom else WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .windowInsetsPadding(WindowInsets.ime),
+          transitionSpec = {
+            // New content arrives from the side it sits on in the nav (right for later tabs, left for earlier), and the old one
+            // leaves the opposite way, so going back retraces the same path. Reduced motion gets a plain cross-fade.
+            val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+            if (reduce) fadeIn(spec) togetherWith fadeOut(spec)
+            else if (wide) (fadeIn(spec) + slideInVertically(slide) { dir * it / 14 }) togetherWith (fadeOut(spec) + slideOutVertically(slide) { -dir * it / 14 })
+            else (fadeIn(spec) + slideInHorizontally(slide) { dir * it / 10 }) togetherWith (fadeOut(spec) + slideOutHorizontally(slide) { -dir * it / 10 })
+          },
+          label = "screen",
+        ) { sc ->
+          when (sc) {
+            Screen.HOME -> HomeScreen(vm, wide, goDownload = { screen = Screen.DOWNLOAD }, goSettings = { screen = Screen.SETTINGS })
+            Screen.DOWNLOAD -> DownloadScreen(vm, onCreated = { screen = Screen.INSTANCES })
+            Screen.INSTANCES -> InstancesScreen(vm, goDownload = { screen = Screen.DOWNLOAD })
+            Screen.CONTROLS -> ControlsScreen(vm, wide)
+            Screen.SETTINGS -> SettingsScreen(vm)
+          }
         }
       }
     }
-    if (!wide) NavigationBar {
-      Screen.entries.forEach { sc -> NavigationBarItem(screen == sc, { screen = sc }, { Icon(sc.icon, sc.label) }, label = { Text(sc.label) }) }
+    if (!wide) AnimatedVisibility(
+      !imeUp, Modifier.align(Alignment.BottomCenter),
+      enter = fadeIn(spec) + slideInVertically(slide) { it / 2 }, exit = fadeOut(spec) + slideOutVertically(slide) { it / 2 },
+    ) {
+      Dock(
+        Screen.entries.map { DockItem(it.label, it.icon) }, screen.ordinal, { screen = Screen.entries[it] },
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = navBottom + 12.dp).widthIn(max = 460.dp),
+      )
     }
   }
 }

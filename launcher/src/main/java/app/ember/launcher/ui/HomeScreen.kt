@@ -1,16 +1,23 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package app.ember.launcher.ui
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,21 +25,25 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
@@ -45,7 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,14 +64,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,41 +89,58 @@ import app.ember.launcher.LauncherViewModel
 import app.ember.launcher.SignInState
 import app.ember.launcher.core.Terms
 import app.ember.launcher.core.instance.Instance
-import app.ember.launcher.core.runtime.Availability
+import app.ember.launcher.core.loader.LoaderType
 import app.ember.launcher.core.runtime.Renderers
 import app.ember.launcher.ui.theme.Mono
+import app.ember.launcher.ui.theme.motion
 
 @Composable
-fun HomeScreen(vm: LauncherViewModel, wide: Boolean, goDownload: () -> Unit, modifier: Modifier = Modifier) {
+fun HomeScreen(vm: LauncherViewModel, wide: Boolean, goDownload: () -> Unit, goSettings: () -> Unit, modifier: Modifier = Modifier) {
   val account by vm.activeAccount.collectAsStateWithLifecycle()
   val instance by vm.selectedInstance.collectAsStateWithLifecycle()
   val launch by vm.launchState.collectAsStateWithLifecycle()
   val renderers by vm.renderers.collectAsStateWithLifecycle()
-  var showAccounts by remember { mutableStateOf(false) }
-  var showInstances by remember { mutableStateOf(false) }
+  val installedJava by vm.runtimes.collectAsStateWithLifecycle()
+  val downloaded by vm.downloaded.collectAsStateWithLifecycle()
+  var showAccounts by rememberSaveable { mutableStateOf(false) }
+  var showInstances by rememberSaveable { mutableStateOf(false) }
 
-  val left: @Composable (Modifier) -> Unit = { m ->
-    Column(m, Arrangement.spacedBy(12.dp)) {
-      AccountCard(account?.name, account?.skinUrl, onClick = { showAccounts = true })
-      InstanceCard(instance, renderers.firstOrNull { it.id == instance?.rendererId }?.name, onClick = { if (instance == null) goDownload() else showInstances = true })
-      LaunchButton(launch, enabled = instance != null && account != null, onLaunch = vm::launch, onCancel = vm::cancelLaunch)
-      if (account == null) Hint("Sign in with a Microsoft account that owns Minecraft: Java Edition to play.")
-      LaunchResult(launch, vm::dismissLaunch)
-      Text(Terms.DISCLAIMER, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-    }
+  val renderer = Renderers.byId(instance?.rendererId ?: "gl4es", renderers)
+  val checks = remember(instance, account?.name, installedJava, renderers, downloaded) {
+    readinessChecks(instance, account?.name, vm.engineAvailable, installedJava, renderer.name, vm.availability(renderer), instance?.versionId in downloaded)
   }
-  val right: @Composable (Modifier) -> Unit = { m ->
-    Column(m, Arrangement.spacedBy(12.dp)) {
-      SystemCheck(vm, instance)
-      Console(vm, Modifier.weight(1f, fill = wide))
-    }
+  val action = when {
+    instance == null -> PrimaryAction("Choose a version", Icons.Rounded.CloudDownload, goDownload)
+    account == null -> PrimaryAction("Sign in to play", Icons.Rounded.Person, { showAccounts = true })
+    else -> PrimaryAction("Play", Icons.Rounded.PlayArrow, vm::launch, isLaunch = true)
   }
+  val onCheck: (Check) -> Unit = { c ->
+    when (c.id) { "account" -> showAccounts = true; "version" -> goDownload(); else -> goSettings() }
+  }
+  val problem = launch is LaunchState.Blocked || launch is LaunchState.Failed
 
-  if (wide) Row(modifier.fillMaxSize().padding(20.dp), Arrangement.spacedBy(16.dp)) {
-    left(Modifier.weight(0.46f).verticalScroll(rememberScrollState()))
-    right(Modifier.weight(0.54f).fillMaxSize())
-  } else Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(12.dp)) {
-    left(Modifier); right(Modifier.heightIn(min = 320.dp))
+  val header: @Composable () -> Unit = {
+    TopBar(account?.name, account?.skinUrl) { showAccounts = true }
+    Hero(instance, renderers.firstOrNull { it.id == instance?.rendererId }?.name, launch, action, vm::cancelLaunch) { if (instance == null) goDownload() else showInstances = true }
+    LaunchResult(launch, goSettings, vm::dismissLaunch)
+  }
+  val details: @Composable () -> Unit = {
+    ReadinessCard(checks, onCheck)
+    LogCard(vm, forceOpen = problem)
+    Text(Terms.DISCLAIMER, Modifier.padding(horizontal = 4.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+  }
+  val inset = LocalDockInset.current
+
+  if (wide) Row(modifier.fillMaxSize().padding(horizontal = 20.dp), Arrangement.spacedBy(16.dp)) {
+    val a = rememberScrollState(); val b = rememberScrollState()
+    Column(Modifier.weight(0.48f).fillMaxSize().scrollEdgeFade(a).verticalScroll(a).padding(top = 8.dp, bottom = inset + 20.dp), Arrangement.spacedBy(14.dp)) { header() }
+    Column(Modifier.weight(0.52f).fillMaxSize().scrollEdgeFade(b).verticalScroll(b).padding(top = 8.dp, bottom = inset + 20.dp), Arrangement.spacedBy(14.dp)) { details() }
+  } else {
+    val s = rememberScrollState()
+    Column(
+      modifier.fillMaxSize().scrollEdgeFade(s).verticalScroll(s).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = inset + 20.dp),
+      Arrangement.spacedBy(14.dp),
+    ) { header(); details() }
   }
 
   if (showAccounts) AccountSheet(vm) { showAccounts = false }
@@ -111,90 +148,134 @@ fun HomeScreen(vm: LauncherViewModel, wide: Boolean, goDownload: () -> Unit, mod
 }
 
 @Composable
-private fun AccountCard(name: String?, skin: String?, onClick: () -> Unit) = PressCard(Modifier.fillMaxWidth(), onClick) {
-  Row(Modifier.padding(16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-    SkinFace(skin, name ?: "?", 52.dp)
-    Column(Modifier.weight(1f)) {
-      Text(name ?: "Not signed in", style = MaterialTheme.typography.titleMedium)
-      Text(if (name == null) "Tap to sign in with Microsoft" else "Microsoft account", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    Icon(Icons.Rounded.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-  }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun InstanceCard(i: Instance?, rendererName: String?, onClick: () -> Unit) = PressCard(Modifier.fillMaxWidth(), onClick) {
-  Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Column(Modifier.weight(1f)) {
-        Text(i?.name ?: "No instance yet", style = MaterialTheme.typography.titleLarge)
-        Text(if (i == null) "Pick a version in the Download tab" else "Minecraft ${i.mcVersion}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun TopBar(name: String?, skin: String?, onAccount: () -> Unit) {
+  Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+    Text("Ember", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.headlineMedium)
+    val src = remember { MutableInteractionSource() }
+    Surface(
+      onClick = onAccount, interactionSource = src, modifier = Modifier.pressScale(src), shape = RoundedCornerShape(50),
+      color = MaterialTheme.colorScheme.surfaceContainerHigh, border = rimLight(),
+    ) {
+      Row(Modifier.padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        SkinFace(skin, name ?: "?", 32.dp)
+        Text(name ?: "Sign in", Modifier.widthIn(max = 150.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
-      Icon(if (i == null) Icons.Rounded.Add else Icons.Rounded.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    if (i != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      Tag(i.loader.label, emphasised = i.loader != app.ember.launcher.core.loader.LoaderType.NONE)
-      Tag(rendererName ?: i.rendererId); Tag("${i.memoryMb / 1024f} GB".replace(".0 ", " "))
     }
   }
 }
 
-@Composable private fun Hint(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+/**
+ * The instance you are about to play, large, with the one button under it. The header opens the instance picker; the button
+ * sits in its own inset (outer radius 32, inset 12, so the button's 20 stays concentric with the card).
+ */
+@Composable
+internal fun Hero(i: Instance?, rendererName: String?, launch: LaunchState, action: PrimaryAction, onCancel: () -> Unit, onPick: () -> Unit) {
+  val cs = MaterialTheme.colorScheme
+  val shape = RoundedCornerShape(32.dp)
+  Column(
+    Modifier.fillMaxWidth().clip(shape)
+      .background(Brush.verticalGradient(listOf(cs.primaryContainer, cs.surfaceContainerHigh)))
+      .drawBehind { // a soft ember glow from the top corner: depth without an image asset
+        drawRect(Brush.radialGradient(listOf(cs.primary.copy(alpha = 0.28f), Color.Transparent), center = Offset(size.width * 0.92f, 0f), radius = size.width * 0.75f))
+      }
+      .border(rimLight(), shape),
+  ) {
+    Column(
+      Modifier.fillMaxWidth().pressClickable(pressedScale = 0.985f, onClick = onPick).padding(start = 22.dp, end = 16.dp, top = 22.dp, bottom = 16.dp),
+      Arrangement.spacedBy(8.dp),
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+          if (i == null) "Welcome" else "Minecraft ${i.mcVersion}", Modifier.weight(1f),
+          style = MaterialTheme.typography.labelLarge, color = cs.onPrimaryContainer.copy(alpha = 0.72f),
+        )
+        Icon(if (i == null) Icons.Rounded.Add else Icons.Rounded.UnfoldMore, if (i == null) "Choose a version" else "Change instance", tint = cs.onPrimaryContainer.copy(alpha = 0.72f))
+      }
+      Text(
+        i?.name ?: "Let's get you playing", style = MaterialTheme.typography.displaySmall, color = cs.onPrimaryContainer,
+        maxLines = 2, overflow = TextOverflow.Ellipsis,
+      )
+      if (i == null) Text(
+        "Download a version of Minecraft and Ember sets up everything around it.",
+        style = MaterialTheme.typography.bodyMedium, color = cs.onPrimaryContainer.copy(alpha = 0.8f),
+      ) else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (i.loader != LoaderType.NONE) Tag(i.loader.label, emphasised = true)
+        Tag(rendererName ?: i.rendererId)
+        Tag(memoryLabel(i.memoryMb))
+      }
+    }
+    Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) { LaunchButton(launch, action, onCancel) }
+  }
+}
+
+internal fun memoryLabel(mb: Int): String { val gb = mb / 1024f; return if (gb % 1f == 0f) "${gb.toInt()} GB" else "%.1f GB".format(gb) }
 
 @Composable
-private fun LaunchResult(state: LaunchState, dismiss: () -> Unit) {
-  val (icon, title, text, container) = when (state) {
-    is LaunchState.Blocked -> Quad(Icons.Rounded.WarningAmber, state.title, state.detail, MaterialTheme.colorScheme.tertiaryContainer)
-    is LaunchState.Failed -> Quad(Icons.Rounded.ErrorOutline, "Couldn't launch", state.message, MaterialTheme.colorScheme.errorContainer)
-    else -> return
-  }
-  PressCard(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = container)) {
-    Row(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
-      Icon(icon, null)
-      Column(Modifier.weight(1f)) { Text(title, style = MaterialTheme.typography.titleSmall); Text(text, style = MaterialTheme.typography.bodySmall) }
-      TextButton(dismiss) { Text("Dismiss") }
+private fun LaunchResult(state: LaunchState, goSettings: () -> Unit, dismiss: () -> Unit) {
+  val show = state is LaunchState.Blocked || state is LaunchState.Failed
+  // Keep the last problem around while the card animates out, so it doesn't empty before it disappears.
+  val last = remember { mutableStateOf<LaunchState?>(null) }
+  if (show) last.value = state
+  AnimatedVisibility(
+    show,
+    enter = expandVertically(motion<IntSize>()) + fadeIn(motion()),
+    exit = shrinkVertically(motion<IntSize>()) + fadeOut(motion()),
+  ) {
+    val s = last.value
+    val cs = MaterialTheme.colorScheme
+    val (icon, title, text, container) = when (s) {
+      is LaunchState.Blocked -> Quad(Icons.Rounded.WarningAmber, s.title, s.detail, cs.tertiaryContainer)
+      is LaunchState.Failed -> Quad(Icons.Rounded.ErrorOutline, "Couldn't launch", s.message, cs.errorContainer)
+      else -> return@AnimatedVisibility
+    }
+    PressCard(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = container)) {
+      Column(Modifier.padding(start = 18.dp, end = 10.dp, top = 16.dp, bottom = 8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+          Icon(icon, null)
+          Column(Modifier.weight(1f).padding(end = 8.dp), Arrangement.spacedBy(2.dp)) { Text(title, style = MaterialTheme.typography.titleSmall); Text(text, style = MaterialTheme.typography.bodySmall) }
+        }
+        Row(Modifier.align(Alignment.End)) {
+          if (s is LaunchState.Blocked && s.opensSettings) TextButton(goSettings) { Text("Open settings") }
+          TextButton(dismiss) { Text("Dismiss") }
+        }
+      }
     }
   }
 }
 
 private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
+/** Launch output, folded away until it is useful: it opens by itself when a launch fails. */
 @Composable
-private fun SystemCheck(vm: LauncherViewModel, i: Instance?) {
-  val renderers by vm.renderers.collectAsStateWithLifecycle()
-  val r = Renderers.byId(i?.rendererId ?: "gl4es", renderers)
-  val avail = vm.availability(r)
-  PressCard(Modifier.fillMaxWidth()) {
-    Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
-      Text("System check", style = MaterialTheme.typography.titleMedium)
-      CheckRow(avail == Availability.Ready, "Renderer: ${r.name}", when (avail) { Availability.Ready -> r.backend.label; is Availability.Missing -> avail.reason; is Availability.Unsupported -> avail.reason })
-      CheckRow(false, "Native engine", "Not bundled in this build: the game cannot start yet")
-    }
-  }
-}
-
-@Composable
-private fun CheckRow(ok: Boolean, title: String, detail: String) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-  Icon(if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber, null, Modifier.padding(top = 2.dp), tint = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary)
-  Column { Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium); Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-}
-
-@Composable
-private fun Console(vm: LauncherViewModel, modifier: Modifier) {
+private fun LogCard(vm: LauncherViewModel, forceOpen: Boolean) {
   val lines by vm.log.collectAsStateWithLifecycle()
   val clipboard = LocalClipboardManager.current
-  val state = rememberLazyListState()
-  LaunchedEffect(lines.size) { if (lines.isNotEmpty()) state.animateScrollToItem(lines.lastIndex) }
-  PressCard(modifier.fillMaxWidth()) {
-    Column(Modifier.padding(16.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Console", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        IconButton({ clipboard.setText(AnnotatedString(lines.joinToString("\n"))) }, enabled = lines.isNotEmpty()) { Icon(Icons.Rounded.ContentCopy, "Copy log") }
+  var open by rememberSaveable { mutableStateOf(false) }
+  LaunchedEffect(forceOpen) { if (forceOpen) open = true }
+  val turn by animateFloatAsState(if (open) 180f else 0f, motion(300f), label = "log-chevron")
+  PressCard(Modifier.fillMaxWidth()) {
+    Column {
+      Row(Modifier.fillMaxWidth().pressClickable(onClick = { open = !open }).padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+          Text("Log", style = MaterialTheme.typography.titleMedium)
+          Text(if (lines.isEmpty()) "Nothing yet" else "${lines.size} lines", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (open) IconButton({ clipboard.setText(AnnotatedString(lines.joinToString("\n"))) }, enabled = lines.isNotEmpty()) { Icon(Icons.Rounded.ContentCopy, "Copy log") }
+        Icon(Icons.Rounded.ExpandMore, if (open) "Hide log" else "Show log", Modifier.padding(end = 12.dp).graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
       }
-      if (lines.isEmpty()) Text("Launch output appears here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      else LazyColumn(Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 420.dp), state) {
-        items(lines.size, key = { it }) { Text(lines[it], style = Mono, color = if (lines[it].startsWith("Error")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
+      AnimatedVisibility(
+        open,
+        enter = expandVertically(motion<IntSize>()) + fadeIn(motion()),
+        exit = shrinkVertically(motion<IntSize>()) + fadeOut(motion()),
+      ) {
+        val state = rememberLazyListState()
+        LaunchedEffect(lines.size) { if (lines.isNotEmpty()) state.animateScrollToItem(lines.lastIndex) }
+        Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
+          if (lines.isEmpty()) Text("Launch output appears here.", Modifier.padding(14.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp).scrollEdgeFade(state, 16.dp), state, contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
+            items(lines.size, key = { it }) { Text(lines[it], style = Mono, color = if (lines[it].startsWith("Error")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
+          }
+        }
       }
     }
   }
@@ -208,40 +289,48 @@ private fun AccountSheet(vm: LauncherViewModel, onDismiss: () -> Unit) {
   val clientId by vm.settings.clientId.flow.collectAsStateWithLifecycle()
   val ctx = LocalContext.current
   val clipboard = LocalClipboardManager.current
+  val cs = MaterialTheme.colorScheme
 
   ModalBottomSheet(onDismissRequest = { vm.cancelSignIn(); onDismiss() }) {
-    Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), Arrangement.spacedBy(12.dp)) {
-      Text("Accounts", style = MaterialTheme.typography.headlineSmall)
+    Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), Arrangement.spacedBy(10.dp)) {
+      Text("Accounts", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 4.dp))
       accounts.forEach { a ->
-        Row(Modifier.fillMaxWidth().clickable { vm.settings.activeAccount.set(a.uuid) }.padding(vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-          RadioButton(a.uuid == active?.uuid, { vm.settings.activeAccount.set(a.uuid) })
-          SkinFace(a.skinUrl, a.name, 40.dp)
-          Text(a.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-          IconButton({ vm.signOut(a.uuid) }) { Icon(Icons.Rounded.Delete, "Sign out") }
+        val selected = a.uuid == active?.uuid
+        Row(
+          Modifier.fillMaxWidth().pressClickable(role = androidx.compose.ui.semantics.Role.RadioButton, shape = RoundedCornerShape(20.dp)) { vm.settings.activeAccount.set(a.uuid) }
+            .background(if (selected) cs.secondaryContainer else Color.Transparent).padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+          Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+        ) {
+          SkinFace(a.skinUrl, a.name, 44.dp)
+          Column(Modifier.weight(1f)) {
+            Text(a.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (selected) "Playing as this account" else "Microsoft account", style = MaterialTheme.typography.bodySmall, color = if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant)
+          }
+          IconButton({ vm.signOut(a.uuid) }) { Icon(Icons.Rounded.Delete, "Sign out ${a.name}") }
         }
       }
-      HorizontalDivider()
+      if (accounts.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 4.dp))
       when (val s = state) {
         SignInState.Idle, is SignInState.Failed -> {
-          if (s is SignInState.Failed) Text(s.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+          if (s is SignInState.Failed) Text(s.message, color = cs.error, style = MaterialTheme.typography.bodyMedium)
           OutlinedTextField(clientId, vm.settings.clientId.let { p -> { v: String -> p.set(v.trim()) } }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text("Azure client ID") }, supportingText = { Text("Needed unless one was built into this app. Must be approved for Minecraft API access.") })
-          Button(vm::startSignIn, Modifier.fillMaxWidth().height(52.dp)) { Icon(Icons.Rounded.Person, null); Spacer(Modifier.width(8.dp)); Text("Sign in with Microsoft") }
+          Button(vm::startSignIn, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Icon(Icons.Rounded.Person, null); Spacer(Modifier.width(8.dp)); Text("Sign in with Microsoft") }
         }
         is SignInState.Code -> Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
           Text("Enter this code at ${s.code.verificationUri.removePrefix("https://")}", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-          Text(s.code.userCode, fontSize = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp, color = MaterialTheme.colorScheme.primary)
+          Text(s.code.userCode, fontSize = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp, color = cs.primary)
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ clipboard.setText(AnnotatedString(s.code.userCode)) }) { Text("Copy code") }
             Button({ ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(s.code.verificationUri))) }) { Text("Open page") }
           }
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(Modifier.height(18.dp).width(18.dp), strokeWidth = 2.dp); Text("Waiting for you to finish…", style = MaterialTheme.typography.bodySmall)
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Text("Waiting for you to finish…", style = MaterialTheme.typography.bodySmall)
           }
           TextButton(vm::cancelSignIn) { Text("Cancel") }
         }
         SignInState.Working -> Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), Arrangement.Center, Alignment.CenterVertically) {
-          CircularProgressIndicator(Modifier.height(20.dp).width(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(12.dp)); Text("Checking Xbox and Minecraft ownership…")
+          CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(12.dp)); Text("Checking Xbox and Minecraft ownership…")
         }
       }
     }
@@ -252,16 +341,24 @@ private fun AccountSheet(vm: LauncherViewModel, onDismiss: () -> Unit) {
 private fun InstancePicker(vm: LauncherViewModel, onNew: () -> Unit, onDismiss: () -> Unit) {
   val list by vm.instances.collectAsStateWithLifecycle()
   val selected by vm.selectedInstance.collectAsStateWithLifecycle()
+  val cs = MaterialTheme.colorScheme
   ModalBottomSheet(onDismissRequest = onDismiss) {
-    Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), Arrangement.spacedBy(4.dp)) {
-      Text("Instances", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 8.dp))
+    Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), Arrangement.spacedBy(6.dp)) {
+      Text("Instances", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 6.dp))
       list.forEach { i ->
-        Row(Modifier.fillMaxWidth().clickable { vm.select(i.id); onDismiss() }.padding(vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-          RadioButton(i.id == selected?.id, { vm.select(i.id); onDismiss() })
-          Column(Modifier.weight(1f)) { Text(i.name, style = MaterialTheme.typography.titleMedium); Text("${i.loader.label} ${i.mcVersion}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        val on = i.id == selected?.id
+        Column(
+          Modifier.fillMaxWidth().pressClickable(role = androidx.compose.ui.semantics.Role.RadioButton, shape = RoundedCornerShape(20.dp)) { vm.select(i.id); onDismiss() }
+            .background(if (on) cs.secondaryContainer else Color.Transparent).padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+          Text(i.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Text(
+            "${if (i.loader == LoaderType.NONE) "Minecraft" else i.loader.label} ${i.mcVersion}${if (on) " · Selected" else ""}", style = MaterialTheme.typography.bodySmall,
+            color = if (on) cs.onSecondaryContainer else cs.onSurfaceVariant,
+          )
         }
       }
-      OutlinedButton(onNew, Modifier.fillMaxWidth().padding(top = 8.dp)) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("New instance") }
+      OutlinedButton(onNew, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 52.dp)) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("New instance") }
     }
   }
 }

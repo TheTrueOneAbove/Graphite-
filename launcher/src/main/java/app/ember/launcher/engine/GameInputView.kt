@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -15,6 +16,7 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import androidx.core.graphics.ColorUtils
 import app.ember.launcher.core.controls.ButtonMode
 import app.ember.launcher.core.controls.ControlButton
 import app.ember.launcher.core.controls.ControlLayout
@@ -25,11 +27,12 @@ import app.ember.launcher.core.engine.TouchProcessor
 import app.ember.launcher.core.engine.action
 import app.ember.launcher.core.engine.press
 import org.lwjgl.glfw.CallbackBridge
+import kotlin.math.exp
 
 /**
  * Draws the on-screen controls over the game and turns touches into game input. Buttons are hit-tested per finger, so
  * moving with one thumb while looking around with the other works; everything else goes to [TouchProcessor].
- * Press feedback is immediate (the button shrinks and brightens) and needs no animation, so it also suits reduced motion.
+ * Press feedback is immediate (the button shrinks and brightens on touch-down); only the release eases out, and not at all with reduced motion.
  */
 @SuppressLint("ViewConstructor")
 class GameInputView(ctx: Context, private val layout: ControlLayout, private val onMenu: () -> Unit) : View(ctx) {
@@ -57,6 +60,9 @@ class GameInputView(ctx: Context, private val layout: ControlLayout, private val
   private var menuFinger = -1
   private val menuRect = RectF()
   private val scratch = RectF()
+  private val amounts = FloatArray(layout.buttons.size) // 0 = resting, 1 = fully pressed, per button
+  private var lastFrameNs = 0L
+  private val reduceMotion = Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
   private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
   private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f * d; color = 0x66FFFFFF }
@@ -75,18 +81,29 @@ class GameInputView(ctx: Context, private val layout: ControlLayout, private val
   }
 
   override fun onDraw(c: Canvas) {
-    if (controlsVisible) for (b in layout.buttons) {
-      val r = rects[b.id] ?: continue
+    val now = System.nanoTime()
+    val dt = if (lastFrameNs == 0L) 0f else ((now - lastFrameNs) / 1e9f).coerceAtMost(0.05f)
+    lastFrameNs = now
+    var settling = false
+    if (controlsVisible) layout.buttons.forEachIndexed { n, b ->
+      val r = rects[b.id] ?: return@forEachIndexed
       val down = pressedBy.values.any { it.id == b.id } || b.id in toggled
-      val rr = scratch.also { it.set(r); if (down) it.inset(r.width() * 0.04f, r.height() * 0.04f) }
-      fill.color = (if (down) 0xFFFFFFFF else 0xFF202020).toInt()
-      fill.alpha = ((if (down) 0.5f else b.opacity * 0.6f) * 255).toInt()
+      // Pressing is instant (the finger must feel it at once); letting go eases out over ~100 ms so the button settles instead of snapping.
+      var a = amounts[n]
+      a = if (down) 1f else if (reduceMotion) 0f else a * exp(-dt / 0.045f)
+      if (a < 0.01f) a = 0f
+      amounts[n] = a
+      if (a > 0f && !down) settling = true
+      val rr = scratch.also { it.set(r); it.inset(r.width() * 0.04f * a, r.height() * 0.04f * a) }
+      fill.color = ColorUtils.blendARGB(0xFF202020.toInt(), 0xFFFFFFFF.toInt(), a)
+      fill.alpha = ((b.opacity * 0.6f + (0.5f - b.opacity * 0.6f) * a) * 255).toInt().coerceIn(0, 255)
       val radius = minOf(rr.width(), rr.height()) * 0.28f
       c.drawRoundRect(rr, radius, radius, fill)
       c.drawRoundRect(rr, radius, radius, stroke)
       text.textSize = minOf(rr.height() * 0.34f, rr.width() * 0.34f).coerceAtLeast(10f * d)
       c.drawText(b.text, rr.centerX(), rr.centerY() - (text.descent() + text.ascent()) / 2f, text)
     }
+    if (settling) postInvalidateOnAnimation()
     // The menu chip stays visible even when the controls are hidden, so the way back is never lost.
     fill.color = 0xFF202020.toInt(); fill.alpha = if (menuFinger != -1) 190 else 110
     c.drawRoundRect(menuRect, 14 * d, 14 * d, fill)

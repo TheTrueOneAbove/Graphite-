@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -137,7 +138,7 @@ private fun InstanceGrid(vm: LauncherViewModel, list: List<Instance>, gridState:
       Button(goDownload) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("New") }
     }
     if (list.isEmpty()) EmptyState(Icons.Rounded.Inventory2, "No instances yet", "Download a Minecraft version to create one.")
-    else LazyVerticalGrid(GridCells.Adaptive(300.dp), Modifier.fillMaxSize(), gridState, contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    else LazyVerticalGrid(GridCells.Adaptive(300.dp), Modifier.fillMaxSize().scrollEdgeFade(gridState), gridState, contentPadding = PaddingValues(bottom = LocalDockInset.current + 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       items(list, key = { it.id }) { i ->
         PressCard(Modifier.fillMaxWidth(), onClick = { onOpen(i.id) }) {
           Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
@@ -149,7 +150,7 @@ private fun InstanceGrid(vm: LauncherViewModel, list: List<Instance>, gridState:
               if (i.id == selected?.id) Tag("Selected", emphasised = true)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-              Tag(i.loader.label); Tag(i.rendererId.substringBefore(':')); Tag("${i.memoryMb} MB")
+              Tag(i.loader.label); Tag(i.rendererId.substringBefore(':')); Tag(memoryLabel(i.memoryMb))
               if (i.versionId !in downloaded) Tag("Not downloaded")
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -203,7 +204,8 @@ private fun InstanceSettings(vm: LauncherViewModel, inst: Instance) {
   val ctx = LocalContext.current
   val maxMb = remember { ((vm.deviceRamMb() * 3 / 4) / 256 * 256).toInt().coerceAtLeast(1024) }
 
-  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(12.dp)) {
+  val scroll = rememberScrollState()
+  Column(Modifier.fillMaxSize().scrollEdgeFade(scroll).verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + LocalDockInset.current), Arrangement.spacedBy(12.dp)) {
     OutlinedTextField(d.name, { d = d.copy(name = it) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") })
 
     SectionTitle("Memory")
@@ -297,7 +299,8 @@ private fun FileList(vm: LauncherViewModel, inst: Instance, cat: Category) {
       if (cat != Category.WORLDS && cat != Category.SCREENSHOTS) OutlinedButton({ picker.launch(arrayOf("*/*")) }) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Import") }
     }
     val list = files
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val listState = rememberLazyListState()
+    LazyColumn(Modifier.fillMaxSize().scrollEdgeFade(listState), listState, contentPadding = PaddingValues(bottom = LocalDockInset.current + 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       if (cat == Category.MODS) item(key = "mods-panel") { ModsPanel(vm, inst, tick) { tick++ } }
       if (list != null && list.isEmpty()) item(key = "empty") {
         Text("Nothing here yet. Files you add to this folder show up automatically.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -333,5 +336,8 @@ private fun LogView(vm: LauncherViewModel, inst: Instance) {
     }
   }
   if (text.isEmpty()) EmptyState(Icons.Rounded.Folder, "No log yet", "The game writes logs/latest.log after its first launch.")
-  else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { Text(text, style = Mono) }
+  else {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().scrollEdgeFade(scroll).verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + LocalDockInset.current)) { Text(text, style = Mono) }
+  }
 }

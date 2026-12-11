@@ -38,6 +38,22 @@ object JavaRuntimes {
   /** Smallest known runtime that satisfies [required] (e.g. 16 -> 17). */
   fun pick(required: Int): Int = KNOWN.firstOrNull { it >= required } ?: required
 
+  /**
+   * Best guess of the runtime a release needs, from its id alone, so the UI can say "Java 21 is missing" before the first
+   * launch. Null for ids it cannot read (snapshots, newer naming schemes): the version's own JSON is the authority at launch.
+   */
+  fun guessMajor(mcVersion: String): Int? {
+    val parts = mcVersion.split('.')
+    if (parts.size < 2 || parts[0] != "1") return null
+    val minor = parts[1].toIntOrNull() ?: return null
+    val patch = parts.getOrNull(2)?.toIntOrNull() ?: 0
+    return pick(when {
+      minor >= 21 || (minor == 20 && patch >= 5) -> 21
+      minor >= 17 -> 17 // 1.17 asks for 16; pick() rounds that up to the 17 build
+      else -> 8
+    })
+  }
+
   fun dir(dirs: LauncherDirs, major: Int) = File(dirs.runtimes, "jre$major")
 
   /** Java 8 keeps its libraries in `lib/aarch64/`, 11+ in `lib/`; [JvmCommand.layout] knows which. */

@@ -4,6 +4,11 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.background
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -96,7 +101,8 @@ fun LegalGate(onAccept: () -> Unit, onDecline: () -> Unit, modifier: Modifier = 
   var agreed by rememberSaveable { mutableStateOf(false) }
   val cs = MaterialTheme.colorScheme
   Column(modifier.fillMaxSize().background(Brush.verticalGradient(listOf(cs.surface, cs.surfaceContainerLow))).windowInsetsPadding(WindowInsets.safeDrawing)) {
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp), Arrangement.spacedBy(16.dp)) {
+    val scroll = rememberScrollState()
+    Column(Modifier.weight(1f).scrollEdgeFade(scroll).verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 16.dp), Arrangement.spacedBy(16.dp)) {
       Text("Before you start", style = MaterialTheme.typography.headlineMedium)
       DisclaimerNote()
       Text(
@@ -106,8 +112,11 @@ fun LegalGate(onAccept: () -> Unit, onDecline: () -> Unit, modifier: Modifier = 
       Terms.STATEMENTS.forEach { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Text("•"); Text(it, style = MaterialTheme.typography.bodyMedium) } }
       LegalLinks()
       PublisherInfo()
+      val src = remember { MutableInteractionSource() }
       Row(
-        Modifier.fillMaxWidth().toggleable(agreed, role = Role.Checkbox, onValueChange = { agreed = it }).padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().pressScale(src, 0.985f).clip(RoundedCornerShape(20.dp))
+          .toggleable(agreed, src, LocalIndication.current, role = Role.Checkbox, onValueChange = { agreed = it })
+          .background(cs.surfaceContainer).padding(horizontal = 8.dp, vertical = 8.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
       ) {
         Checkbox(agreed, null)

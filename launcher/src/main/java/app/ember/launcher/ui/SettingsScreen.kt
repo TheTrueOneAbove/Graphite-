@@ -5,6 +5,26 @@ package app.ember.launcher.ui
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.IntSize
+import app.ember.launcher.ui.theme.motion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,7 +89,11 @@ fun SettingsScreen(vm: LauncherViewModel, modifier: Modifier = Modifier) {
   val threads by s.downloadThreads.flow.collectAsStateWithLifecycle()
   val renderers by vm.renderers.collectAsStateWithLifecycle()
 
-  Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(12.dp)) {
+  val scroll = rememberScrollState()
+  Column(
+    modifier.fillMaxSize().scrollEdgeFade(scroll).verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = LocalDockInset.current + 20.dp),
+    Arrangement.spacedBy(14.dp),
+  ) {
     Text("Settings", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.headlineMedium)
 
     Group("Appearance") {
@@ -81,13 +105,7 @@ fun SettingsScreen(vm: LauncherViewModel, modifier: Modifier = Modifier) {
       if (Build.VERSION.SDK_INT >= 31) SwitchRow("Material You colours", "Follow your wallpaper", dynamic) { s.dynamicColor.set(it) }
       if (!dynamic || Build.VERSION.SDK_INT < 31) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          Seeds.forEach { c ->
-            Box(
-              Modifier.size(44.dp).clip(CircleShape).background(Color(c)).clickable { s.seedColor.set(c) }
-                .border(if (seed == c) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape),
-              contentAlignment = Alignment.Center,
-            ) { if (seed == c) Icon(Icons.Rounded.Check, "Selected", tint = Color.White) }
-          }
+          Seeds.forEach { c -> SeedDot(c, seed == c) { s.seedColor.set(c) } }
         }
       }
       SwitchRow("Pure black", "Saves power on OLED screens in dark mode", amoled) { s.amoled.set(it) }
@@ -168,7 +186,7 @@ fun SettingsScreen(vm: LauncherViewModel, modifier: Modifier = Modifier) {
       OutlinedButton(vm::withdrawTerms, Modifier.fillMaxWidth()) { Text("Withdraw agreement") }
     }
 
-    Group("Where your data goes") {
+    Group("Where your data goes", collapsible = true) {
       Text(
         "Your Microsoft tokens are encrypted on this device and sent only to Microsoft, Xbox and Minecraft services. There is no analytics and no Ember server.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -182,30 +200,53 @@ fun SettingsScreen(vm: LauncherViewModel, modifier: Modifier = Modifier) {
       }
     }
 
-    Group("About") {
+    Group("About", collapsible = true) {
       Text("Ember Launcher ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall)
       Text("Game engine: " + if (vm.engineAvailable) "included" else "not included in this build, so the game can be prepared but not started.", style = MaterialTheme.typography.bodySmall)
       Text("Open-source components", style = MaterialTheme.typography.labelLarge)
       Terms.NOTICES.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
-    Spacer(Modifier.height(24.dp))
   }
 }
 
+/** A titled card. The title sits above it, not inside, so the card holds only the settings; long, rarely used groups fold away. */
 @Composable
-private fun Group(title: String, content: @Composable () -> Unit) {
-  Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-    Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) { SectionTitle(title); content() }
+private fun Group(title: String, collapsible: Boolean = false, content: @Composable () -> Unit) {
+  var open by rememberSaveable(title) { mutableStateOf(!collapsible) }
+  val turn by animateFloatAsState(if (open) 180f else 0f, motion(300f), label = "group-chevron")
+  Column {
+    val header = if (collapsible) Modifier.pressClickable(shape = RoundedCornerShape(12.dp)) { open = !open } else Modifier
+    Row(Modifier.fillMaxWidth().then(header).padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+      Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+      if (collapsible) Icon(Icons.Rounded.ExpandMore, if (open) "Collapse $title" else "Expand $title", Modifier.graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    AnimatedVisibility(
+      open,
+      enter = expandVertically(motion<IntSize>()) + fadeIn(motion()),
+      exit = shrinkVertically(motion<IntSize>()) + fadeOut(motion()),
+    ) {
+      PressCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) { content() } }
+    }
   }
 }
 
 @Composable
 private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-  Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+  Row(Modifier.fillMaxWidth().pressClickable(role = Role.Switch, shape = RoundedCornerShape(12.dp)) { onChange(!checked) }.semantics { stateDescription = if (checked) "On" else "Off" }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
     Column(Modifier.weight(1f)) {
       Text(title, style = MaterialTheme.typography.bodyLarge)
       Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    Switch(checked, onChange)
+    Switch(checked, null)
   }
+}
+
+@Composable
+private fun SeedDot(color: Int, selected: Boolean, onClick: () -> Unit) {
+  val ring by animateDpAsState(if (selected) 3.dp else 0.dp, motion(), label = "seed-ring")
+  Box(
+    Modifier.size(44.dp).pressClickable(role = Role.RadioButton, pressedScale = 0.92f, shape = CircleShape, onClick = onClick)
+      .background(Color(color), CircleShape).then(if (ring > 0.1.dp) Modifier.border(ring, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
+    contentAlignment = Alignment.Center,
+  ) { AnimatedVisibility(selected, enter = scaleIn(motion()) + fadeIn(motion()), exit = scaleOut(motion()) + fadeOut(motion())) { Icon(Icons.Rounded.Check, "Selected", tint = Color.White) } }
 }

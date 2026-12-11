@@ -5,6 +5,9 @@ plugins {
   alias(libs.plugins.secrets)
 }
 
+// Opt-in UI screenshot harness, see the dependencies block.
+val uiShots = providers.gradleProperty("uiShots").isPresent
+
 android {
   namespace = "app.ember.launcher"
   compileSdk = 36
@@ -25,6 +28,7 @@ android {
     jniLibs.srcDir("engine/vendor/jniLibs")
     assets.srcDir("engine/vendor/assets")
   }
+  if (uiShots) sourceSets.getByName("test").java.srcDir("src/uiShots/java")
 
   buildTypes {
     release {
@@ -49,7 +53,7 @@ android {
     // The JVM dlopen()s these by path, so they must be extracted to the native library directory.
     jniLibs { useLegacyPackaging = true; pickFirsts += "**/libbytehook.so" }
   }
-  testOptions { unitTests.isReturnDefaultValues = true }
+  testOptions { unitTests { isReturnDefaultValues = true; isIncludeAndroidResources = uiShots } }
 }
 
 // MS_CLIENT_ID comes from .env (see .env.example); it is a public client id, not a secret.
@@ -78,6 +82,14 @@ dependencies {
   implementation("org.tukaani:xz:1.10")
 
   testImplementation(libs.junit)
+  if (uiShots) {
+    // `./gradlew :launcher:testDebugUnitTest -PuiShots` also renders the stateless UI to PNGs in build/screens (src/uiShots).
+    // It is opt-in: Robolectric's native runtime is a large download that normal builds and the release APK must not need,
+    // and ui-test-manifest would add a test activity to the debug APK.
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+  }
   testImplementation(libs.kotlinx.coroutines.test)
   debugImplementation(libs.androidx.compose.ui.tooling)
 }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Refresh
@@ -100,7 +101,8 @@ fun DownloadScreen(vm: LauncherViewModel, onCreated: () -> Unit, modifier: Modif
 @Composable
 private fun VersionList(m: VersionManifest, kind: Kind, query: String, downloaded: Set<String>, onPick: (VersionRef) -> Unit) {
   val list = remember(m, kind, query) { m.versions.filter { it.type in kind.types && it.id.contains(query.trim(), ignoreCase = true) } }
-  LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  val state = rememberLazyListState()
+  LazyColumn(Modifier.fillMaxSize().scrollEdgeFade(state), state, contentPadding = PaddingValues(bottom = LocalDockInset.current + 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     items(list, key = { it.id }) { v ->
       PressCard(Modifier.fillMaxWidth(), onClick = { onPick(v) }) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
