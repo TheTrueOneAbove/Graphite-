@@ -43,6 +43,10 @@ class ReadinessTest {
     assertEquals("Set up", c.action)
   }
 
+  @Test fun rendererProblemsHaveNoDeadEndButton() {
+    assertNull(checks(renderer = Availability.Unsupported("Needs Vulkan 1.1")).byId("renderer").action)
+  }
+
   @Test fun anExplicitJavaChoiceWinsOverTheVersionGuess() {
     // An instance pinned to Java 8 is satisfied by Java 8 even though 1.21.4 would normally want 21.
     assertEquals(CheckState.Ok, checks(instance = inst(javaMajor = 8), java = listOf(8)).byId("java").state)
@@ -50,8 +54,9 @@ class ReadinessTest {
     assertEquals("Java 17", checks(instance = inst(javaMajor = 16), java = listOf(17)).byId("java").title)
   }
 
-  @Test fun anUnreadableVersionOnlyNeedsSomeRuntime() {
-    assertEquals(CheckState.Ok, checks(instance = inst("24w14a"), java = listOf(21)).byId("java").state)
+  @Test fun anUnreadableVersionIsNeverClaimedReady() {
+    // Some runtime is installed, but whether it is the right one is only known once the version's JSON is read on Play.
+    assertEquals(CheckState.Info, checks(instance = inst("24w14a"), java = listOf(21)).byId("java").state)
     assertEquals(CheckState.Todo, checks(instance = inst("24w14a"), java = emptyList()).byId("java").state)
   }
 
@@ -78,6 +83,9 @@ class ReadinessTest {
     assertEquals(17, JavaRuntimes.guessMajor("1.20.4"))
     assertEquals(21, JavaRuntimes.guessMajor("1.20.5"))
     assertEquals(21, JavaRuntimes.guessMajor("1.21"))
+    assertEquals(21, JavaRuntimes.guessMajor("1.20.5-rc1"))
+    assertEquals(17, JavaRuntimes.guessMajor("1.20.4-pre2"))
+    assertEquals(21, JavaRuntimes.guessMajor("1.21-pre1"))
     assertNull(JavaRuntimes.guessMajor("24w14a"))
     assertNull(JavaRuntimes.guessMajor("26.1"))
   }

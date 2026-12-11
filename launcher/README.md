@@ -58,9 +58,10 @@ The NDK (25.2.9519653) builds the native bridge for arm64-v8a. Without `fetch-bi
 says that the engine is missing instead of failing later. The libraries we build are 16 KB page aligned; the prebuilt
 ones from PojavLauncher are 4 KB aligned, so a device that only supports 16 KB pages may refuse to load them.
 
-To look at the UI without a device, `./gradlew :launcher:testDebugUnitTest -PuiShots` also renders the stateless screens
+An opt-in harness, `./gradlew :launcher:testDebugUnitTest -PuiShots`, is meant to render the stateless screens
 (Home hero, readiness checklist, dock, in light and dark) to `launcher/build/screens/*.png` with Robolectric. It is opt-in
 because Robolectric's native runtime is a large download. Screens that need the ViewModel (Android Keystore) are not covered.
+**It has never been run**: Maven Central kept answering 429 for that download while it was written, so the UI was implemented without being seen.
 
 `MS_CLIENT_ID` is a public Azure application (client) ID. Register a public-client app, enable the device-code flow,
 and have Mojang approve it for the Minecraft API, otherwise sign-in is refused. It can also be pasted into

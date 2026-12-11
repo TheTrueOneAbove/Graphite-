@@ -43,6 +43,8 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -107,7 +109,8 @@ private fun Shell(vm: LauncherViewModel) {
   val density = LocalDensity.current
   val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
   // The dock gets out of the keyboard's way: typing is the task, navigation can wait.
-  val imeUp = WindowInsets.ime.getBottom(density) > 0
+  val ime = WindowInsets.ime
+  val imeUp by remember { derivedStateOf { ime.getBottom(density) > 0 } }
   val dockInset = if (wide || imeUp) 0.dp else DockHeight + 12.dp * 2 + navBottom
 
   Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(cs.surface, cs.surfaceContainerLow)))) {

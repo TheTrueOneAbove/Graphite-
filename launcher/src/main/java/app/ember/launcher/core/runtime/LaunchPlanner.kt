@@ -45,8 +45,8 @@ object JavaRuntimes {
   fun guessMajor(mcVersion: String): Int? {
     val parts = mcVersion.split('.')
     if (parts.size < 2 || parts[0] != "1") return null
-    val minor = parts[1].toIntOrNull() ?: return null
-    val patch = parts.getOrNull(2)?.toIntOrNull() ?: 0
+    val minor = parts[1].takeWhile(Char::isDigit).toIntOrNull() ?: return null // "21-pre1" -> 21
+    val patch = parts.getOrNull(2)?.takeWhile(Char::isDigit)?.toIntOrNull() ?: 0 // "5-rc1" -> 5
     return pick(when {
       minor >= 21 || (minor == 20 && patch >= 5) -> 21
       minor >= 17 -> 17 // 1.17 asks for 16; pick() rounds that up to the 17 build

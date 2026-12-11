@@ -103,7 +103,7 @@ class GameInputView(ctx: Context, private val layout: ControlLayout, private val
       text.textSize = minOf(rr.height() * 0.34f, rr.width() * 0.34f).coerceAtLeast(10f * d)
       c.drawText(b.text, rr.centerX(), rr.centerY() - (text.descent() + text.ascent()) / 2f, text)
     }
-    if (settling) postInvalidateOnAnimation()
+    if (settling) postInvalidateOnAnimation() else lastFrameNs = 0L // idle: the next frame must not see the whole idle time as one step
     // The menu chip stays visible even when the controls are hidden, so the way back is never lost.
     fill.color = 0xFF202020.toInt(); fill.alpha = if (menuFinger != -1) 190 else 110
     c.drawRoundRect(menuRect, 14 * d, 14 * d, fill)

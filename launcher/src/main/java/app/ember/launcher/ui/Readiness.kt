@@ -46,6 +46,8 @@ enum class CheckState {
 /** [id] tells the caller which fix the button should run; [action] is that button's label. */
 data class Check(val id: String, val state: CheckState, val title: String, val detail: String, val action: String? = null)
 
+private const val JAVA_COPY = "One download of about 150 MB installs Java 8, 17 and 21."
+
 /**
  * Everything Home says about whether Play will work, as plain data so it can be tested without a device.
  * Every line is something this build can actually know: nothing here is a guess dressed as a fact, except the Java version,
@@ -75,16 +77,18 @@ fun readinessChecks(
     add(
       when {
         needed != null && needed in installedJava -> Check("java", CheckState.Ok, "Java $needed", "Installed")
-        needed != null -> Check("java", CheckState.Todo, "Java $needed", "Not installed yet. One download of about 150 MB covers every version.", "Set up")
-        installedJava.isNotEmpty() -> Check("java", CheckState.Ok, "Java", "Installed: ${installedJava.joinToString(", ")}")
-        else -> Check("java", CheckState.Todo, "Java", "Not installed yet. One download of about 150 MB covers every version.", "Set up")
+        needed != null -> Check("java", CheckState.Todo, "Java $needed", "Not installed yet. $JAVA_COPY", "Set up")
+        // Snapshots and newer version names: the version's own JSON says what it needs, and that is only read on Play.
+        installedJava.isEmpty() -> Check("java", CheckState.Todo, "Java", "Not installed yet. $JAVA_COPY", "Set up")
+        else -> Check("java", CheckState.Info, "Java", "Installed: ${installedJava.joinToString(", ")}. Checked against this version when you press Play.")
       },
     )
     add(
       when (renderer) {
         Availability.Ready -> Check("renderer", CheckState.Ok, rendererName, "Graphics renderer is available")
-        is Availability.Missing -> Check("renderer", CheckState.Todo, rendererName, renderer.reason, "Graphics")
-        is Availability.Unsupported -> Check("renderer", CheckState.Todo, rendererName, renderer.reason, "Graphics")
+        // No button: the renderer is chosen per instance (Instances > Settings), and Settings has nothing that fixes it.
+        is Availability.Missing -> Check("renderer", CheckState.Todo, rendererName, renderer.reason)
+        is Availability.Unsupported -> Check("renderer", CheckState.Todo, rendererName, renderer.reason)
       },
     )
   }
