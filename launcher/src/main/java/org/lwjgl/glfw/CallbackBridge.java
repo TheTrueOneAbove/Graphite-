@@ -3,7 +3,8 @@ package org.lwjgl.glfw;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.view.Choreographer;
+import android.os.Handler;
+import android.os.Looper;
 
 
 import java.util.ArrayList;
@@ -29,6 +30,9 @@ public final class CallbackBridge {
     public static volatile int physicalWidth, physicalHeight;
     public static float mouseX, mouseY;
     public static volatile boolean holdingAlt, holdingCapslock, holdingCtrl, holdingNumlock, holdingShift;
+
+    /** The JVM's GLFW thread calls into this class and has no Looper, so everything that needs one goes through this. */
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static volatile boolean isGrabbing = false;
     private static final ArrayList<GrabListener> grabListeners = new ArrayList<>();
@@ -122,8 +126,8 @@ public final class CallbackBridge {
     @SuppressWarnings("unused")
     private static void onGrabStateChanged(final boolean grabbing) {
         isGrabbing = grabbing;
-        // Debounce one frame like upstream: the game flips grab twice when it closes a screen.
-        Choreographer.getInstance().postFrameCallbackDelayed(t -> {
+        // Called from the game's thread. Debounce one frame like upstream: the game flips grab twice when it closes a screen.
+        MAIN.postDelayed(() -> {
             if (isGrabbing != grabbing) return;
             synchronized (grabListeners) {
                 for (GrabListener g : new ArrayList<>(grabListeners)) g.onGrabState(grabbing);
